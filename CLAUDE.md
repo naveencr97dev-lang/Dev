@@ -10,6 +10,8 @@ it off for a session, or `/ultracave` for maximum compression.
 ## Project
 
 - `ios/`: Auction XI, a SwiftUI T20 auction game (see `ios/README.md`).
+- `study/`: Recall, a study app (PDFs, flashcards, FSRS review). See `study/README.md`.
+  Checks: `cd study && swift test` and `study/tools/typecheck.sh`. Codemagic workflow "Recall unsigned IPA".
 - Engine tests (no Mac needed): `cd ios && swift test`.
 - iOS builds: Codemagic workflow "Auction XI unsigned IPA" (`codemagic.yaml`),
   then sign with Signulous.
