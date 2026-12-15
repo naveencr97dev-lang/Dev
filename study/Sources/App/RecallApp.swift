@@ -9,6 +9,8 @@ struct RecallApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
+                // "Open in Recall" / Share › Recall from Files, Safari, Mail and other apps.
+                .onOpenURL { url in store.importFiles([url], removeAfter: url.path.contains("/Inbox/")) }
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { store.save() }

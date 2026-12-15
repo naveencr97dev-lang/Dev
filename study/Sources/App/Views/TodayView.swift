@@ -77,7 +77,7 @@ struct TodayView: View {
 
     private var caughtUpDetail: String {
         let tomorrow = data.dueTomorrow(now: now)
-        if data.cards.isEmpty { return "Import a PDF and make cards while you read." }
+        if data.cards.isEmpty { return "Import a book and make cards while you read." }
         if let next = data.nextDue(now: now), Calendar.current.isDateInToday(next) {
             return "Next card in \(intervalLabel(from: now, to: next))."
         }
@@ -86,13 +86,13 @@ struct TodayView: View {
 
     @ViewBuilder
     private var continueSection: some View {
-        let reading = data.recentSources.filter { $0.kind == .pdf }.prefix(3)
+        let reading = data.recentSources.filter { $0.kind.isBook }.prefix(3)
         Section("Continue reading") {
             if reading.isEmpty {
                 Button {
                     openLibrary()
                 } label: {
-                    Label("Import a PDF book", systemImage: "doc.badge.plus")
+                    Label("Import a PDF or EPUB", systemImage: "doc.badge.plus")
                 }
             } else {
                 ForEach(Array(reading)) { s in
@@ -106,6 +106,7 @@ struct TodayView: View {
         Section("Progress") {
             StatRow(title: "Streak", value: data.streak(now: now) == 1 ? "1 day" : "\(data.streak(now: now)) days",
                     systemImage: "flame")
+            StatRow(title: "Read today", value: readText, systemImage: "book")
             StatRow(title: "Reviewed today", value: "\(data.reviewsToday(now: now))", systemImage: "checkmark.circle")
             StatRow(title: "Recall, last 30 days",
                     value: data.retention(now: now).map { "\(Int(($0 * 100).rounded()))%" } ?? "No data yet",
@@ -131,6 +132,11 @@ struct TodayView: View {
                 Text("Reread these in the source, or rewrite the card so it asks one thing.")
             }
         }
+    }
+
+    private var readText: String {
+        let m = data.readingToday(now: now) / 60
+        return m < 60 ? "\(m) min" : "\(m / 60) h \(m % 60) min"
     }
 
     private func minutes(_ cards: Int) -> Int { max(1, Int((Double(cards) * 8 / 60).rounded(.up))) }

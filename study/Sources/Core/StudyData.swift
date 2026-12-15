@@ -3,15 +3,39 @@ import Foundation
 /// Everything the app saves: sources, cards, review history and settings.
 /// All study logic lives here (pure Foundation) so it can be unit-tested on Linux.
 public struct StudyData: Codable, Sendable {
-    public static let currentSchema = 1
+    /// 1: L1 (PDFs, cards, reviews). 2: EPUB, highlights, bookmarks, reader look, reading time.
+    public static let currentSchema = 2
 
     public var schema: Int = StudyData.currentSchema
     public var sources: [Source] = []
     public var cards: [Card] = []
     public var logs: [ReviewLog] = []
     public var settings = StudySettings()
+    public var highlights: [Highlight] = []
+    public var bookmarks: [Bookmark] = []
+    public var reader = ReaderSettings()
+    /// Seconds spent reading, by day ("yyyy-MM-dd").
+    public var readingSeconds: [String: Int] = [:]
 
     public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case schema, sources, cards, logs, settings, highlights, bookmarks, reader, readingSeconds
+    }
+
+    /// Reads any schema up to the current one; fields added later default when missing (schema 1 → 2).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sources = try c.decodeIfPresent([Source].self, forKey: .sources) ?? []
+        cards = try c.decodeIfPresent([Card].self, forKey: .cards) ?? []
+        logs = try c.decodeIfPresent([ReviewLog].self, forKey: .logs) ?? []
+        settings = try c.decodeIfPresent(StudySettings.self, forKey: .settings) ?? StudySettings()
+        highlights = try c.decodeIfPresent([Highlight].self, forKey: .highlights) ?? []
+        bookmarks = try c.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []
+        reader = try c.decodeIfPresent(ReaderSettings.self, forKey: .reader) ?? ReaderSettings()
+        readingSeconds = try c.decodeIfPresent([String: Int].self, forKey: .readingSeconds) ?? [:]
+        schema = StudyData.currentSchema
+    }
 
     var fsrs: FSRS { FSRS(desiredRetention: settings.desiredRetention) }
 
@@ -35,15 +59,17 @@ public struct StudyData: Codable, Sendable {
 
     public mutating func addSource(_ s: Source) { sources.append(s) }
 
-    /// Removes a source and every card made from it. Returns the PDF file name to delete, if any.
+    /// Removes a source with its cards, highlights and bookmarks. Returns the files (book, cover) to delete.
     @discardableResult
-    public mutating func removeSource(_ id: UUID) -> String? {
-        let file = source(id)?.fileName
+    public mutating func removeSource(_ id: UUID) -> [String] {
+        let files = [source(id)?.fileName, source(id)?.coverFile].compactMap { $0 }
         let cardIDs = Set(cards.filter { $0.sourceID == id }.map(\.id))
         sources.removeAll { $0.id == id }
         cards.removeAll { cardIDs.contains($0.id) }
         logs.removeAll { cardIDs.contains($0.cardID) }
-        return file
+        highlights.removeAll { $0.sourceID == id }
+        bookmarks.removeAll { $0.sourceID == id }
+        return files
     }
 
     public mutating func renameSource(_ id: UUID, to title: String) {
@@ -59,6 +85,73 @@ public struct StudyData: Codable, Sendable {
         sources[i].lastPage = p
         sources[i].furthestPage = max(sources[i].furthestPage, p)
         sources[i].lastOpened = now
+    }
+
+    /// Records the EPUB chapter and how far through it you are.
+    public mutating func setChapter(_ chapter: Int, fraction: Double, of id: UUID, now: Date = Date()) {
+        guard let i = sources.firstIndex(where: { $0.id == id }) else { return }
+        let c = max(0, sources[i].pageCount > 0 ? min(chapter, sources[i].pageCount - 1) : chapter)
+        sources[i].lastPage = c
+        sources[i].furthestPage = max(sources[i].furthestPage, c)
+        sources[i].chapterFraction = min(max(fraction, 0), 1)
+        sources[i].lastOpened = now
+    }
+
+    // MARK: Highlights and bookmarks
+
+    public func highlights(in sourceID: UUID) -> [Highlight] {
+        highlights.filter { $0.sourceID == sourceID }.sorted { ($0.location, $0.created) < ($1.location, $1.created) }
+    }
+
+    public func highlights(in sourceID: UUID, at location: Int) -> [Highlight] {
+        highlights.filter { $0.sourceID == sourceID && $0.location == location }
+    }
+
+    public mutating func addHighlight(_ h: Highlight) { highlights.append(h) }
+
+    public mutating func updateHighlight(_ h: Highlight) {
+        guard let i = highlights.firstIndex(where: { $0.id == h.id }) else { return }
+        highlights[i] = h
+    }
+
+    public mutating func removeHighlight(_ id: UUID) { highlights.removeAll { $0.id == id } }
+
+    public func bookmarks(in sourceID: UUID) -> [Bookmark] {
+        bookmarks.filter { $0.sourceID == sourceID }.sorted { ($0.location, $0.fraction) < ($1.location, $1.fraction) }
+    }
+
+    /// The bookmark at this place, if any. EPUB places match within 3% of a chapter.
+    public func bookmark(in sourceID: UUID, at location: Int, fraction: Double = 0) -> Bookmark? {
+        bookmarks.first { $0.sourceID == sourceID && $0.location == location && abs($0.fraction - fraction) < 0.03 }
+    }
+
+    /// Adds a bookmark here, or removes the one already here. Returns true if one was added.
+    @discardableResult
+    public mutating func toggleBookmark(in sourceID: UUID, at location: Int, fraction: Double = 0, now: Date = Date()) -> Bool {
+        if let b = bookmark(in: sourceID, at: location, fraction: fraction) {
+            bookmarks.removeAll { $0.id == b.id }
+            return false
+        }
+        bookmarks.append(Bookmark(sourceID: sourceID, location: location, fraction: fraction, created: now))
+        return true
+    }
+
+    public mutating func removeBookmark(_ id: UUID) { bookmarks.removeAll { $0.id == id } }
+
+    // MARK: Reading time
+
+    static func dayKey(_ d: Date, calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    public mutating func addReading(seconds: Int, now: Date = Date(), calendar: Calendar = .current) {
+        guard seconds > 0 else { return }
+        readingSeconds[Self.dayKey(now, calendar: calendar), default: 0] += seconds
+    }
+
+    public func readingToday(now: Date = Date(), calendar: Calendar = .current) -> Int {
+        readingSeconds[Self.dayKey(now, calendar: calendar)] ?? 0
     }
 
     public mutating func markOpened(_ id: UUID, now: Date = Date()) {
@@ -182,9 +275,16 @@ public struct StudyData: Codable, Sendable {
         logs.filter { calendar.isDate($0.date, inSameDayAs: now) }.count
     }
 
-    /// Days in a row with at least one review, ending today (or yesterday, if today has none yet).
+    /// Days in a row with at least one review or a minute of reading, ending today (or yesterday,
+    /// if today has none yet).
     public func streak(now: Date = Date(), calendar: Calendar = .current) -> Int {
-        let days = Set(logs.map { calendar.startOfDay(for: $0.date) })
+        var days = Set(logs.map { calendar.startOfDay(for: $0.date) })
+        for (key, secs) in readingSeconds where secs >= 60 {
+            let p = key.split(separator: "-").compactMap { Int($0) }
+            if p.count == 3, let d = calendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) {
+                days.insert(calendar.startOfDay(for: d))
+            }
+        }
         var day = calendar.startOfDay(for: now)
         if !days.contains(day) {
             guard let y = calendar.date(byAdding: .day, value: -1, to: day), days.contains(y) else { return 0 }

@@ -9,6 +9,7 @@ let package = Package(
     platforms: [.macOS(.v13), .iOS(.v17)],
     targets: [
         .target(name: "RecallCore", path: "Sources/Core"),
-        .testTarget(name: "CoreTests", dependencies: ["RecallCore"], path: "Tests/CoreTests"),
+        .testTarget(name: "CoreTests", dependencies: ["RecallCore"], path: "Tests/CoreTests",
+                    resources: [.copy("Fixtures")]),
     ]
 )

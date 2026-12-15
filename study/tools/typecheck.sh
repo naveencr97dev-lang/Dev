@@ -19,6 +19,9 @@ swiftc -parse-as-library -emit-module -module-name SwiftUI -emit-module-path "$O
 swiftc -parse-as-library -emit-module -module-name PDFKit -emit-module-path "$OUT/PDFKit.swiftmodule" \
   -I "$OUT" $X/PDFKit.swift
 
+swiftc -parse-as-library -emit-module -module-name WebKit -emit-module-path "$OUT/WebKit.swiftmodule" \
+  -I "$OUT" $X/WebKit.swift
+
 FILES=( $(find study/Sources -name '*.swift' | sort) )
 swiftc -typecheck -parse-as-library -swift-version 5 -I "$OUT" "${FILES[@]}"
 echo "typecheck OK (${#FILES[@]} files, the whole Recall app)"
