@@ -132,3 +132,35 @@ extension View {
 extension EnvironmentValues {
     public var colorScheme: ColorScheme { get { .light } set {} }
 }
+
+// MARK: - Layout protocol pieces (v0.3)
+
+public struct ProposedViewSize: Hashable {
+    public var width: CGFloat?
+    public var height: CGFloat?
+    public static let unspecified = ProposedViewSize(width: nil, height: nil)
+}
+public struct LayoutSubview {
+    public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { .zero }
+    public func place(at: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) {}
+}
+public struct LayoutSubviews: RandomAccessCollection {
+    public var startIndex: Int { 0 }
+    public var endIndex: Int { 0 }
+    public subscript(i: Int) -> LayoutSubview { LayoutSubview() }
+}
+extension Layout {
+    public typealias Subviews = LayoutSubviews
+    public func callAsFunction<V: View>(@ViewBuilder _ content: () -> V) -> _Mod { _Mod() }
+}
+extension UIColor {
+    public static let tertiarySystemFill = UIColor()
+}
+// SwiftUI's attribute scope on AttributedString (foreground colour, font).
+extension AttributedString {
+    public var foregroundColor: Color? { get { nil } set {} }
+    public var font: Font? { get { nil } set {} }
+}
+extension Text {
+    public init(_ a: AttributedString) { self.init("") }
+}

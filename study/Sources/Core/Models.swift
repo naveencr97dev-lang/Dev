@@ -43,6 +43,33 @@ public struct Card: Codable, Identifiable, Hashable, Sendable {
     public var lapses: Int
     public var lastReview: Date?
 
+    /// Fill-in-the-blank cards: the passage with {{c1::answer}} markers, shared by sibling cards.
+    public var cloze: String?
+    /// Which blank (c1, c2…) this card asks for.
+    public var clozeIndex: Int?
+    /// Cards made from the same passage share this id; only one of them is shown per day.
+    public var noteID: UUID?
+    /// Left out of reviews until you unsuspend it.
+    public var suspended: Bool?
+    /// Forgotten so often it was flagged (and, by default, suspended).
+    public var leech: Bool?
+
+    public var isSuspended: Bool { suspended ?? false }
+    public var isLeech: Bool { leech ?? false }
+    public var isCloze: Bool { cloze != nil && clozeIndex != nil }
+
+    /// The question as shown: a fill-in-the-blank with this card's blank hidden, or the front.
+    public var question: String {
+        if let cloze, let clozeIndex { return Cloze.question(cloze, index: clozeIndex) }
+        return front
+    }
+
+    /// The answer as plain text: the full passage for cloze cards, or the back.
+    public var answer: String {
+        if let cloze { return Cloze.plain(cloze) }
+        return back
+    }
+
     public init(id: UUID = UUID(), front: String, back: String, sourceID: UUID? = nil, page: Int? = nil, created: Date = Date()) {
         self.id = id
         self.front = front
@@ -136,11 +163,38 @@ public struct ReviewLog: Codable, Hashable, Sendable {
 }
 
 public struct StudySettings: Codable, Hashable, Sendable {
+    public enum LeechAction: String, Codable, CaseIterable, Sendable { case suspend, flag }
+
     public var newCardsPerDay: Int = 20
     /// Target chance of remembering a card when it comes due (FSRS desired retention).
     public var desiredRetention: Double = 0.9
+    /// Lapses before a card counts as a leech (0 = never). Anki's default is 8.
+    public var leechThreshold: Int = 8
+    public var leechAction: LeechAction = .suspend
+    /// Spread review dates a little so cards added together don't all fall due together.
+    public var fuzz: Bool = true
 
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case newCardsPerDay, desiredRetention, leechThreshold, leechAction, fuzz }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = StudySettings()
+        newCardsPerDay = try c.decodeIfPresent(Int.self, forKey: .newCardsPerDay) ?? d.newCardsPerDay
+        desiredRetention = try c.decodeIfPresent(Double.self, forKey: .desiredRetention) ?? d.desiredRetention
+        leechThreshold = try c.decodeIfPresent(Int.self, forKey: .leechThreshold) ?? d.leechThreshold
+        leechAction = try c.decodeIfPresent(LeechAction.self, forKey: .leechAction) ?? d.leechAction
+        fuzz = try c.decodeIfPresent(Bool.self, forKey: .fuzz) ?? d.fuzz
+    }
+
+    /// A card hits the leech mark at the threshold and again every half-threshold after it
+    /// (8, 12, 16… by default), as Anki does.
+    public func isLeechLapse(_ lapses: Int) -> Bool {
+        guard leechThreshold > 0, lapses >= leechThreshold else { return false }
+        let half = max(1, Int((Double(leechThreshold) / 2).rounded(.up)))
+        return (lapses - leechThreshold) % half == 0
+    }
 }
 
 public enum HighlightColor: String, Codable, CaseIterable, Sendable {

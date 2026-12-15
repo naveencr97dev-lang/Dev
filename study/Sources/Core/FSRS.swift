@@ -9,6 +9,9 @@ public struct FSRS: Sendable {
                               0.1367, 1.0461, 2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755]
     public var desiredRetention: Double
     public var maximumInterval: Int = 36500
+    /// Spreads day intervals by a few percent (deterministic per card and review), so cards
+    /// learned together don't stay bunched on the same days. Ranges as in Anki.
+    public var fuzz = true
 
     /// Same-day steps for cards still being learned.
     public static let againStep: TimeInterval = 60          // 1 minute
@@ -30,10 +33,51 @@ public struct FSRS: Sendable {
         return pow(1 + Self.factor * days / s, Self.decay)
     }
 
+    /// Days (unrounded) until recall falls to the desired retention.
+    public func exactInterval(stability s: Double) -> Double {
+        s / Self.factor * (pow(desiredRetention, 1 / Self.decay) - 1)
+    }
+
     /// Whole days until recall falls to the desired retention.
     public func interval(stability s: Double) -> Int {
-        let i = s / Self.factor * (pow(desiredRetention, 1 / Self.decay) - 1)
-        return min(max(Int(i.rounded()), 1), maximumInterval)
+        min(max(Int(exactInterval(stability: s).rounded()), 1), maximumInterval)
+    }
+
+    // MARK: Fuzz
+
+    /// How far either side an interval may move: none under 2.5 days, then 1 day plus 15% of the
+    /// days from 2.5 to 7, 10% from 7 to 20, and 5% beyond 20.
+    public static func fuzzDelta(_ interval: Double) -> Double {
+        guard interval >= 2.5 else { return 0 }
+        let ranges: [(Double, Double, Double)] = [(2.5, 7, 0.15), (7, 20, 0.1), (20, .greatestFiniteMagnitude, 0.05)]
+        return ranges.reduce(1.0) { d, r in d + r.2 * max(0, min(interval, r.1) - r.0) }
+    }
+
+    /// The fuzzed whole-day interval for a factor in 0..<1.
+    public static func fuzzed(_ interval: Double, factor: Double, maximum: Int) -> Int {
+        let ivl = min(max(interval, 1), Double(maximum))
+        let delta = fuzzDelta(ivl)
+        let lower = min(max(Int((ivl - delta).rounded()), 1), maximum)
+        var upper = min(max(Int((ivl + delta).rounded()), 1), maximum)
+        if upper == lower && upper > 2 && upper < maximum { upper = lower + 1 }
+        return lower + Int((factor * Double(1 + upper - lower)).rounded(.down))
+    }
+
+    /// A stable 0..<1 factor from the card and its review count, so a preview and the answer agree.
+    static func fuzzFactor(_ card: Card) -> Double {
+        var seed: UInt64 = UInt64(truncatingIfNeeded: card.reps) &* 0x9E3779B97F4A7C15
+        withUnsafeBytes(of: card.id.uuid) { for b in $0 { seed = (seed ^ UInt64(b)) &* 0x100000001B3 } }
+        // SplitMix64 finaliser.
+        var z = seed &+ 0x9E3779B97F4A7C15
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        z ^= z >> 31
+        return Double(z >> 11) / Double(UInt64(1) << 53)
+    }
+
+    func dayInterval(_ stability: Double, card: Card) -> Int {
+        guard fuzz else { return interval(stability: stability) }
+        return Self.fuzzed(exactInterval(stability: stability), factor: Self.fuzzFactor(card), maximum: maximumInterval)
     }
 
     func initStability(_ r: Rating) -> Double { max(w[r.rawValue - 1], 0.1) }
@@ -121,7 +165,7 @@ public struct FSRS: Sendable {
             c.due = now.addingTimeInterval(Self.hardStep)
         default:
             c.state = .review
-            c.due = now.addingTimeInterval(Double(interval(stability: c.stability)) * 86400)
+            c.due = now.addingTimeInterval(Double(dayInterval(c.stability, card: card)) * 86400)
         }
         return c
     }

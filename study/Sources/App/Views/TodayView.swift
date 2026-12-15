@@ -111,7 +111,9 @@ struct TodayView: View {
             StatRow(title: "Recall, last 30 days",
                     value: data.retention(now: now).map { "\(Int(($0 * 100).rounded()))%" } ?? "No data yet",
                     systemImage: "brain")
-            StatRow(title: "Cards", value: "\(data.cards.count)", systemImage: "rectangle.on.rectangle")
+            StatRow(title: "Cards", value: data.suspendedCount > 0 ? "\(data.cards.count) · \(data.suspendedCount) suspended"
+                                                                 : "\(data.cards.count)",
+                    systemImage: "rectangle.on.rectangle")
         }
     }
 
@@ -122,7 +124,7 @@ struct TodayView: View {
             Section {
                 ForEach(weak) { c in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(c.front).lineLimit(2)
+                        Text(c.question).lineLimit(2)
                         Text("Forgotten \(c.lapses)×").font(.caption).foregroundStyle(.secondary)
                     }
                 }

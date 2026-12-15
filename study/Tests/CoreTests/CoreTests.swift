@@ -3,7 +3,8 @@ import XCTest
 
 final class FSRSTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
-    let fsrs = FSRS()
+    // Exact-interval checks run without fuzz; FuzzTests covers fuzz.
+    let fsrs: FSRS = { var f = FSRS(); f.fuzz = false; return f }()
 
     func days(_ c: Card) -> Double { c.due.timeIntervalSince(now) / 86400 }
 

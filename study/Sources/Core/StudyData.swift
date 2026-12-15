@@ -37,7 +37,11 @@ public struct StudyData: Codable, Sendable {
         schema = StudyData.currentSchema
     }
 
-    var fsrs: FSRS { FSRS(desiredRetention: settings.desiredRetention) }
+    var fsrs: FSRS {
+        var f = FSRS(desiredRetention: settings.desiredRetention)
+        f.fuzz = settings.fuzz
+        return f
+    }
 
     // MARK: Lookup
 
@@ -187,14 +191,60 @@ public struct StudyData: Codable, Sendable {
 
     // MARK: Reviewing
 
-    /// Answers a card: schedules it with FSRS and logs the answer. Returns the updated card.
+    /// Answers a card: schedules it with FSRS and logs the answer. A card forgotten too often
+    /// becomes a leech (flagged, and suspended by default). Returns the updated card.
     @discardableResult
     public mutating func review(_ id: UUID, rating: Rating, now: Date = Date()) -> Card? {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return nil }
         let before = cards[i]
-        cards[i] = fsrs.schedule(before, rating: rating, now: now)
+        var after = fsrs.schedule(before, rating: rating, now: now)
+        if after.lapses > before.lapses, settings.isLeechLapse(after.lapses) {
+            after.leech = true
+            if settings.leechAction == .suspend { after.suspended = true }
+        }
+        cards[i] = after
         logs.append(ReviewLog(cardID: id, date: now, rating: rating, stateBefore: before.state))
-        return cards[i]
+        return after
+    }
+
+    /// Takes back the last answer to a card: restores the card as it was and drops its log entry.
+    public mutating func undoReview(restoring previous: Card) {
+        guard let i = cards.firstIndex(where: { $0.id == previous.id }) else { return }
+        cards[i] = previous
+        if let j = logs.lastIndex(where: { $0.cardID == previous.id }) { logs.remove(at: j) }
+    }
+
+    public mutating func setSuspended(_ id: UUID, _ on: Bool) {
+        guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
+        cards[i].suspended = on
+    }
+
+    public var suspendedCount: Int { cards.filter(\.isSuspended).count }
+
+    // MARK: Fill-in-the-blank
+
+    /// Creates or updates the cards for a cloze passage: one card per blank number. Blanks that
+    /// still exist keep their review history; removed blanks lose their card. Returns the cards.
+    @discardableResult
+    public mutating func saveCloze(_ text: String, noteID: UUID, sourceID: UUID?, page: Int?, now: Date = Date()) -> [Card] {
+        let wanted = Cloze.indices(text)
+        let gone = Set(cards.filter { $0.noteID == noteID && !wanted.contains($0.clozeIndex ?? -1) }.map(\.id))
+        cards.removeAll { gone.contains($0.id) }
+        logs.removeAll { gone.contains($0.cardID) }
+        for i in cards.indices where cards[i].noteID == noteID {
+            cards[i].cloze = text
+            cards[i].sourceID = sourceID
+            cards[i].page = page
+        }
+        let have = Set(cards.filter { $0.noteID == noteID }.compactMap(\.clozeIndex))
+        for (k, n) in wanted.enumerated() where !have.contains(n) {
+            var c = Card(front: "", back: "", sourceID: sourceID, page: page, created: now.addingTimeInterval(Double(k) * 0.001))
+            c.cloze = text
+            c.clozeIndex = n
+            c.noteID = noteID
+            cards.append(c)
+        }
+        return cards.filter { $0.noteID == noteID }
     }
 
     /// What each answer would do to a card right now.
@@ -228,10 +278,23 @@ public struct StudyData: Codable, Sendable {
     /// Today's review session: due cards first, then today's new cards, each interleaved across
     /// sources so you switch topics (interleaving), never one source in a block.
     /// Pass `only` to review one source.
+    /// Suspended cards are left out, and so are siblings (blanks of the same passage) once one
+    /// of them has been seen today: they'd give each other away. Learning steps always show.
     public func queue(now: Date = Date(), only: UUID? = nil, calendar: Calendar = .current) -> [Card] {
-        let pool = only.map { id in cards.filter { $0.sourceID == id } } ?? cards
-        let due = pool.filter { Self.isDue($0, now: now, calendar: calendar) }.sorted { $0.due < $1.due }
-        let fresh = Array(pool.filter { $0.state == .new }.sorted { $0.created < $1.created }
+        let pool = (only.map { id in cards.filter { $0.sourceID == id } } ?? cards).filter { !$0.isSuspended }
+        let reviewedToday = Set(logs.filter { calendar.isDate($0.date, inSameDayAs: now) }.map(\.cardID))
+        var buried = Set(cards.filter { reviewedToday.contains($0.id) }.compactMap(\.noteID))
+        func keep(_ c: Card) -> Bool {
+            if c.state == .learning || c.state == .relearning { return true }
+            guard let n = c.noteID else { return true }
+            if buried.contains(n) { return false }
+            buried.insert(n)
+            return true
+        }
+        let learning = pool.filter { ($0.state == .learning || $0.state == .relearning) && Self.isDue($0, now: now, calendar: calendar) }
+        learning.compactMap(\.noteID).forEach { buried.insert($0) }
+        let due = pool.filter { Self.isDue($0, now: now, calendar: calendar) }.sorted { $0.due < $1.due }.filter(keep)
+        let fresh = Array(pool.filter { $0.state == .new }.sorted { $0.created < $1.created }.filter(keep)
             .prefix(newAllowance(now: now, calendar: calendar)))
         return Self.interleave(due) + Self.interleave(fresh)
     }
@@ -255,20 +318,21 @@ public struct StudyData: Codable, Sendable {
 
     // MARK: Stats
 
+    /// Seen cards waiting in today's queue (not new ones).
     public func dueCount(now: Date = Date(), calendar: Calendar = .current) -> Int {
-        cards.filter { Self.isDue($0, now: now, calendar: calendar) }.count
+        queue(now: now, calendar: calendar).filter { $0.state != .new }.count
     }
 
     /// Cards that will be due by the end of tomorrow but aren't due today.
     public func dueTomorrow(now: Date = Date(), calendar: Calendar = .current) -> Int {
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: now) ?? now
-        return cards.filter { !Self.isDue($0, now: now, calendar: calendar) && $0.state != .new
+        return cards.filter { !$0.isSuspended && !Self.isDue($0, now: now, calendar: calendar) && $0.state != .new
             && Self.isDue($0, now: tomorrow, calendar: calendar) }.count
     }
 
     /// When the next card comes due, if nothing is due now.
     public func nextDue(now: Date = Date()) -> Date? {
-        cards.filter { $0.state != .new && $0.due > now }.map(\.due).min()
+        cards.filter { !$0.isSuspended && $0.state != .new && $0.due > now }.map(\.due).min()
     }
 
     public func reviewsToday(now: Date = Date(), calendar: Calendar = .current) -> Int {

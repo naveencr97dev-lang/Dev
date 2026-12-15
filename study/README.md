@@ -28,6 +28,15 @@ the app, turn what matters into flashcards, and review them with spaced repetiti
   highlighter for yellow, hold for others), search inside the book, bookmarks, Make a card from the
   selected text, the system's Look Up / Translate on selections, reading time.
 
+**Study upgrades (v0.3), from reading Anki's open-source scheduler** (see `docs/RESEARCH.md`)
+- **Fill in the blank:** in the card editor, pick Fill in the blank and tap the words to hide.
+  One card per blank (or one card for all); blanks of the same passage show one per day.
+- **Undo** the last answers in review.
+- **Leeches:** a card forgotten 8 times (then every 4 more) is suspended or flagged, with a notice
+  to rewrite it. Suspend or unsuspend any card in its editor.
+- **Spread review dates** (fuzz) so cards learned together don't stay bunched.
+- Cards tab filter: due today, suspended, leeches, fill in the blank.
+
 Data is stored on the device only: `Application Support/Recall/study.json` (schema 2; schema 1 files load with
 defaults for the new fields), and books in `Application Support/Recall/Books/` (PDFs as files,
 EPUBs unpacked into folders, covers as JPEGs).
@@ -41,6 +50,7 @@ EPUBs unpacked into folders, covers as JPEGs).
 | `Resources/reader.js` | Script injected into EPUB pages: look, highlights, selection, find, progress |
 | `Resources/SampleBook.epub` | The bundled sample book |
 | `Info.plist` | Document types so other apps can send PDFs/EPUBs (merged with the generated plist) |
+| `docs/RESEARCH.md` | What was learned from Anki and reading apps, and what was built from it |
 | `Tests/CoreTests/` | Engine tests; `Fixtures/` holds EPUBs and DEFLATE streams made by `tools/make_epubs.py` |
 | `project.yml` | XcodeGen project (iOS 17+, iPhone, portrait) |
 | `tools/typecheck.sh` | Type-checks the whole app on Linux against stubs in `tools/stubs/` |

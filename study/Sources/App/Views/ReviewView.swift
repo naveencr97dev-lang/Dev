@@ -16,6 +16,9 @@ struct ReviewView: View {
     @State private var remembered = 0
     @State private var editing: Card?
     @FocusState private var typing: Bool
+    /// What to restore on Undo: the card before the answer, and the session counters.
+    @State private var history: [(card: Card, queue: [UUID], done: Int, remembered: Int)] = []
+    @State private var leechNotice: Card?
 
     private var current: Card? {
         guard let id = queue.first else { return nil }
@@ -45,7 +48,10 @@ struct ReviewView: View {
                             .monospacedDigit()
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
+                        .disabled(history.isEmpty)
+                        .accessibilityLabel("Undo last answer")
                     if let card = current {
                         Button { editing = card } label: { Image(systemName: "pencil") }
                             .accessibilityLabel("Edit card")
@@ -68,9 +74,15 @@ struct ReviewView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    Text(card.front)
-                        .font(.title2.weight(.semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if card.isCloze {
+                        Text(clozeText(card, revealed: revealed))
+                            .font(.title3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(card.front)
+                            .font(.title2.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
 
                     if revealed {
                         if !typed.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -79,10 +91,12 @@ struct ReviewView: View {
                                 Text(typed)
                             }
                         }
-                        Divider()
-                        Text(card.back)
-                            .font(.body)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !card.isCloze {
+                            Divider()
+                            Text(card.back)
+                                .font(.body)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     } else {
                         TextField("Type your answer (optional)", text: $typed, axis: .vertical)
                             .lineLimit(1...6)
@@ -95,6 +109,23 @@ struct ReviewView: View {
             }
             .scrollDismissesKeyboard(.interactively)
 
+            if let leech = leechNotice {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Text(store.data.settings.leechAction == .suspend
+                         ? "You keep forgetting “\(leech.question)”, so it's suspended. Rewrite it smaller, then unsuspend it."
+                         : "You keep forgetting “\(leech.question)”. Try rewriting it smaller.")
+                        .font(.footnote)
+                        .lineLimit(3)
+                    Spacer(minLength: 4)
+                    Button("Edit") { editing = store.data.cards.first { $0.id == leech.id }; leechNotice = nil }
+                        .font(.footnote.weight(.semibold))
+                }
+                .padding(12)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
             footer(card)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
@@ -194,16 +225,46 @@ struct ReviewView: View {
         revealed = false
     }
 
+    /// The passage with this card's blank shown as "[…]" (question) or highlighted (answer).
+    private func clozeText(_ card: Card, revealed: Bool) -> AttributedString {
+        var out = AttributedString()
+        for part in Cloze.parts(card.cloze ?? "") {
+            if let i = part.index, i == card.clozeIndex {
+                var a = AttributedString(revealed ? part.text : "[" + (part.hint ?? "…") + "]")
+                a.foregroundColor = .accentColor
+                a.font = .title3.weight(.semibold)
+                out += a
+            } else {
+                out += AttributedString(part.text)
+            }
+        }
+        return out
+    }
+
+    private func undo() {
+        guard let last = history.popLast() else { return }
+        store.update { $0.undoReview(restoring: last.card) }
+        queue = last.queue
+        done = last.done
+        remembered = last.remembered
+        revealed = false
+        typed = ""
+        leechNotice = nil
+    }
+
     private func answer(_ card: Card, _ r: Rating) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let now = Date()
+        history.append((card, queue, done, remembered))
+        if history.count > 20 { history.removeFirst() }
         var updated: Card?
         store.update { updated = $0.review(card.id, rating: r, now: now) }
+        leechNotice = (updated?.isLeech == true && !card.isLeech) ? updated : nil
         done += 1
         if r != .again { remembered += 1 }
         queue.removeFirst()
         // Short steps (minutes) come back in this session, at the end of the line.
-        if let u = updated, u.due.timeIntervalSince(now) < 20 * 60 {
+        if let u = updated, !u.isSuspended, u.due.timeIntervalSince(now) < 20 * 60 {
             queue.append(u.id)
         }
         typed = ""
@@ -236,6 +297,26 @@ struct SettingsView: View {
                 } footer: {
                     Text("Recall schedules each card with FSRS, a spaced-repetition model: it shows a card again just before you'd forget it. A higher target means shorter gaps and more reviews.")
                 }
+                Section {
+                    Stepper(store.data.settings.leechThreshold == 0 ? "Leeches: off"
+                            : "Leech after \(store.data.settings.leechThreshold) lapses",
+                            value: Binding(get: { store.data.settings.leechThreshold },
+                                           set: { v in store.update { $0.settings.leechThreshold = v } }),
+                            in: 0...20)
+                    Picker("When a card becomes a leech", selection: Binding(
+                        get: { store.data.settings.leechAction },
+                        set: { v in store.update { $0.settings.leechAction = v } })) {
+                        Text("Suspend it").tag(StudySettings.LeechAction.suspend)
+                        Text("Just flag it").tag(StudySettings.LeechAction.flag)
+                    }
+                    Toggle("Spread review dates", isOn: Binding(
+                        get: { store.data.settings.fuzz },
+                        set: { v in store.update { $0.settings.fuzz = v } }))
+                } header: {
+                    Text("Hard cards")
+                } footer: {
+                    Text("A leech is a card you keep forgetting; it wastes review time until you rewrite it. Spreading dates stops cards you learned together from always coming back together.")
+                }
                 Section("How to use it") {
                     Text("Read a chunk, close the book in your head, then make a card for what mattered. Ask one thing per card.")
                     Text("In review, answer from memory before you reveal: type it or say it. Grade honestly; Again is useful, not a failure.")
@@ -243,7 +324,7 @@ struct SettingsView: View {
                 }
                 .font(.subheadline)
                 Section {
-                    LabeledContent("Version", value: "0.1 (L1)")
+                    LabeledContent("Version", value: "0.3")
                 }
             }
             .navigationTitle("Settings")
