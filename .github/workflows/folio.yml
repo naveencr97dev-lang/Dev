@@ -1,5 +1,4 @@
-# Folio (pdf-reader/): engine tests, the real app on an iPhone simulator, then an unsigned IPA.
-# One job, because free Macs are sometimes scarce.
+# Folio (pdf-reader/): engine tests, the real app on iPhone simulators, and an unsigned IPA, all at once.
 # The IPA and screenshots are attached to the run. Free on a public repository.
 name: Folio
 
@@ -16,75 +15,54 @@ concurrency:
   group: folio-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    working-directory: pdf-reader
+
 jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+
+  ipa:
+    # GitHub stops offering Intel Macs in 2027. Use macos-latest then.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ci.sh project
+      - run: tools/ci.sh ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Folio-unsigned-ipa
+          path: pdf-reader/build/Folio-unsigned.ipa
+
   test:
-    # Two kinds of Mac: the Intel one is usually free and tests iOS 18; the other tests the newest iOS.
+    name: ${{ matrix.tests }} on ${{ matrix.mac }}
     strategy:
       fail-fast: false
       matrix:
+        # Intel Macs are usually free and test iOS 18. macos-latest tests the newest iOS but can be
+        # out of machines for hours, so it never holds up or fails a run.
         mac: [macos-15-intel, macos-latest]
+        tests: [FolioTests, FolioUITests]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 75
-    defaults:
-      run:
-        working-directory: pdf-reader
+    continue-on-error: ${{ matrix.mac == 'macos-latest' }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Generate the Xcode project
-        run: |
-          xcodebuild -version
-          brew install xcodegen
-          xcodegen generate
-      - name: Engine tests
-        run: swift test
-      - name: Build for testing
-        run: |
-          UDID=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | sort -V | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
-          test -n "$UDID"
-          echo "UDID=$UDID" >> "$GITHUB_ENV"
-          set -o pipefail
-          xcodebuild build-for-testing -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
-            -derivedDataPath build/tests CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: .*pdf-reader|\*\*"
-      - name: Start the simulator
-        run: xcrun simctl bootstatus "$UDID" -b
-      - name: Reader tests
-        run: |
-          set -o pipefail
-          xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
-            -derivedDataPath build/tests -only-testing:FolioTests -resultBundlePath "$RUNNER_TEMP/reader.xcresult" 2>&1 \
-            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back|Import took"
-      - name: Screen tests
-        if: ${{ !cancelled() }}
-        run: |
-          set -o pipefail
-          xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
-            -derivedDataPath build/tests -only-testing:FolioUITests -resultBundlePath "$RUNNER_TEMP/screens.xcresult" 2>&1 \
-            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back|Import took"
-      - name: Unsigned IPA
-        if: ${{ !cancelled() }}
-        run: |
-          set -o pipefail
-          xcodebuild archive -project Folio.xcodeproj -scheme Folio -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath build/Folio.xcarchive \
-            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: .*pdf-reader|\*\*"
-          mkdir -p build/Payload
-          cp -R build/Folio.xcarchive/Products/Applications/Folio.app build/Payload/
-          cd build && zip -qry Folio-unsigned.ipa Payload && ls -lh Folio-unsigned.ipa
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: Folio-unsigned-ipa-${{ matrix.mac }}
-          path: pdf-reader/build/Folio-unsigned.ipa
+      - run: tools/ci.sh project
+      - run: tools/ci.sh test ${{ matrix.tests }}
       - name: Export screenshots
-        if: always()
-        run: |
-          for part in reader screens; do
-            mkdir -p "$RUNNER_TEMP/shots/$part"
-            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$part.xcresult" --output-path "$RUNNER_TEMP/shots/$part" || true
-          done
+        if: ${{ !cancelled() }}
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/${{ matrix.tests }}.xcresult" --output-path "$RUNNER_TEMP/shots" || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
-          name: screenshots-${{ matrix.mac }}
+          name: screenshots-${{ matrix.tests }}-${{ matrix.mac }}
           path: ${{ runner.temp }}/shots
           retention-days: 7
+          if-no-files-found: ignore
