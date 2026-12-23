@@ -1,0 +1,30 @@
+feature,area,priority,original,clone,notes
+Import PDFs from Files and Share sheet,import,must,yes,no,S03
+Import many files at once,import,must,yes,no,Yomu
+Library with covers and search,library,must,yes,no,S01
+Continue reading in one tap,library,must,yes,no,F01
+Folders,library,must,yes,no,Yomu and GoodReader
+Page mode and continuous scroll,reader,must,yes,no,PDFgear and GoodReader; a reviewer says Yomu has no PDF scroll
+Contents outline,reader,must,yes,no,S06
+Go to page and thumbnails,reader,must,yes,no,S07
+Find in book,reader,must,yes,no,S08
+Bookmarks,markup,must,yes,no,PDFgear and GoodReader
+Dark mode,reader,must,yes,no,All three
+Highlights and notes in PDFs,markup,must,yes,no,PDFgear and GoodReader; Yomu lacks it for PDF
+Margin crop remembered per book,reader,must,yes,no,GoodReader; odd and even pages
+Page lock,reader,must,yes,no,GoodReader
+Exact position restored after every close,reader,must,no,no,FIX: reviewers report lost place
+Back button after any jump,reader,should,no,no,FIX: requested by a Yomu reviewer
+Two-page view with cover offset,reader,should,no,no,FIX: PDFgear spreads misalign
+Autosave highlights at once,markup,must,no,no,FIX: PDFgear users report lost changes
+No forced rating prompt,trust,must,no,no,FIX: 5 PDFgear reviewers complained
+Tags and custom sort,library,should,yes,no,Yomu
+Edit title author and cover,library,should,yes,no,Yomu
+iCloud sync,sync,should,yes,no,Yomu Pro
+Recent books widget,library,could,yes,no,Yomu
+Read aloud,reader,could,yes,no,GoodReader
+Text reflow,reader,could,yes,no,GoodReader calls it experimental
+OCR for scanned books,reader,could,no,no,Requested by a Yomu reviewer
+Bookstore and DRM books,store,skip,no,skip,licensing
+PDF editing forms signing conversion,editing,skip,yes,skip,not needed for reading books
+AI chat,editing,skip,yes,skip,not needed for reading books
