@@ -166,7 +166,7 @@ final class Library: ObservableObject {
                 await add(file: url, name: url.lastPathComponent)
                 if scoped { url.stopAccessingSecurityScopedResource() }
                 // iOS leaves a copy of files sent from other apps in our Inbox.
-                if url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
+                if url.path.contains("/Documents/Inbox/") || url.path.contains("-Inbox/") { try? FileManager.default.removeItem(at: url) }
                 jobs.removeAll { $0.id == job.id }
             }
         }
@@ -271,6 +271,35 @@ final class Library: ObservableObject {
         }
     }
 
+    /// Writes the whole library to one file, ready to save or send.
+    func makeBackupFile() async -> URL? {
+        guard let shelf, !isBackingUp else { return nil }
+        flush()
+        isBackingUp = true
+        defer { isBackingUp = false }
+        do {
+            let (url, result) = try await Task.detached(priority: .userInitiated) {
+                let fm = FileManager.default
+                let folder = fm.temporaryDirectory.appendingPathComponent("Export", isDirectory: true)
+                try? fm.removeItem(at: folder)
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                let day = Date().formatted(.iso8601.year().month().day())
+                let url = folder.appendingPathComponent("Folio Backup \(day).zip")
+                return (url, try shelf.exportBackup(to: url))
+            }.value
+            if !result.failed.isEmpty {
+                notice = Notice(title: "Some books weren't backed up", text: result.failed.joined(separator: "\n"))
+            }
+            return url
+        } catch {
+            report("Couldn't make a backup", error)
+            return nil
+        }
+    }
+
+    func backupFileSaved() { UserDefaults.standard.set(Date(), forKey: Self.dateKey) }
+
+    /// Restores from a backup folder or a backup file.
     func restoreBackup(from url: URL) {
         guard let shelf, !isBackingUp else { return }
         flush()
@@ -281,7 +310,9 @@ final class Library: ObservableObject {
                 let result = try await Task.detached(priority: .userInitiated) {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    return try shelf.restoreBackup(from: url)
+                    if url.pathExtension.lowercased() != "zip" { return try shelf.restoreBackup(from: url) }
+                    defer { if url.path.contains("-Inbox/") { try? FileManager.default.removeItem(at: url) } }
+                    return try shelf.restoreBackup(fromFile: url)
                 }.value
                 load()
                 let text = "\(result.books) books restored." + (result.failed.isEmpty ? "" : "\nNot restored:\n" + result.failed.joined(separator: "\n"))

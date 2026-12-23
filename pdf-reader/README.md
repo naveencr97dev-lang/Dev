@@ -26,8 +26,9 @@ Application Support/Folio/
 
 - A damaged save falls back to the one before it and is set aside, never overwritten. It affects one
   book only. A library that can't be read is left alone.
-- **Backup:** choose a folder (iCloud Drive is best) in Settings. Folio then backs up once a day when
-  opened. Restoring merges: marks from both sides are kept and the newest edit wins. Deleting the app
+- **Backup:** in Settings, save the whole library as one ZIP file, or choose a folder (iCloud Drive is best)
+  that Folio backs up to once a day. iOS may refuse folders to apps signed again with another certificate, so
+  the file is the sure way. Restoring merges: marks from both sides are kept and the newest edit wins. Deleting the app
   deletes its library, so set this up first.
 - `book.json` has a version number. To change the format, raise `Book.currentSchema`, add a step to
   `BookFile.migrate`, and read new fields with `decodeIfPresent`.

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 extension Color {
     init(hex: String) {
@@ -55,8 +56,36 @@ struct CoverView: View {
 
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    var onDone: (Bool) -> Void = { _ in }
+
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let c = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        c.completionWithItemsHandler = { _, completed, _, _ in onDone(completed) }
+        return c
     }
     func updateUIViewController(_ c: UIActivityViewController, context: Context) {}
+}
+
+/// Picks files as copies. SwiftUI's own importer opens files in place, which iOS refuses to apps signed
+/// again with another certificate: tapping Open does nothing.
+struct FilePicker: UIViewControllerRepresentable {
+    let types: [UTType]
+    var multiple = false
+    let onPick: ([URL]) -> Void
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: ([URL]) -> Void
+        init(_ onPick: @escaping ([URL]) -> Void) { self.onPick = onPick }
+        func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { onPick(urls) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPick) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let c = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        c.allowsMultipleSelection = multiple
+        c.delegate = context.coordinator
+        return c
+    }
+    func updateUIViewController(_ c: UIDocumentPickerViewController, context: Context) {}
 }

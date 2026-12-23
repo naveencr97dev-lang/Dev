@@ -237,3 +237,82 @@ public struct ZipArchive {
         }
     }
 }
+
+/// Writes a ZIP without compression. Books are already compressed, and this never holds a whole one in memory.
+public final class ZipWriter {
+    private let out: FileHandle
+    private var offset = 0
+    private var directory = Data()
+    private var count = 0
+
+    public init(url: URL) throws {
+        try Data().write(to: url)
+        out = try FileHandle(forWritingTo: url)
+    }
+
+    public func add(_ file: URL, as path: String) throws {
+        let input = try FileHandle(forReadingFrom: file)
+        defer { try? input.close() }
+        let name = Data(path.utf8), start = offset
+        try write(Self.local(name, crc: 0, size: 0))
+        var crc = CRC32(), size = 0
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            crc.add(chunk)
+            size += chunk.count
+            try write(chunk)
+        }
+        // Plain ZIP files can't go past 4 GB.
+        guard offset < 0xFFFF_0000, count < 65_000 else { throw ZipArchive.Failure(description: "the backup is larger than 4 GB") }
+        try out.seek(toOffset: UInt64(start))
+        try out.write(contentsOf: Self.local(name, crc: crc.value, size: size))
+        try out.seek(toOffset: UInt64(offset))
+        directory += Self.bytes([(4, 0x02014b50), (2, 20)]) + Self.shared(crc.value, size, name)
+        // No comment, disk number or attributes, then where the entry starts.
+        directory += Self.bytes([(2, 0), (2, 0), (2, 0), (4, 0), (4, start)]) + name
+        count += 1
+    }
+
+    public func finish() throws {
+        let start = offset
+        try write(directory)
+        try write(Self.bytes([(4, 0x06054b50), (4, 0), (2, count), (2, count), (4, directory.count), (4, start), (2, 0)]))
+        try out.close()
+    }
+
+    private func write(_ d: Data) throws {
+        try out.write(contentsOf: d)
+        offset += d.count
+    }
+
+    /// Numbers as little-endian bytes: (how many bytes, value).
+    private static func bytes(_ fields: [(Int, Int)]) -> Data {
+        var d = Data()
+        for (n, value) in fields {
+            for i in 0..<n { d.append(UInt8(truncatingIfNeeded: value >> (8 * i))) }
+        }
+        return d
+    }
+
+    /// Version, UTF-8 names, stored, 1 January 1980, checksum, sizes, name length, no extras.
+    private static func shared(_ crc: UInt32, _ size: Int, _ name: Data) -> Data {
+        bytes([(2, 20), (2, 0x800), (2, 0), (2, 0), (2, 0x21), (4, Int(crc)), (4, size), (4, size), (2, name.count), (2, 0)])
+    }
+
+    private static func local(_ name: Data, crc: UInt32, size: Int) -> Data { bytes([(4, 0x04034b50)]) + shared(crc, size, name) + name }
+}
+
+struct CRC32 {
+    private static let table: [UInt32] = (0..<256).map { i in
+        (0..<8).reduce(UInt32(i)) { c, _ in c & 1 == 1 ? 0xEDB8_8320 ^ (c >> 1) : c >> 1 }
+    }
+    private var state: UInt32 = 0xFFFF_FFFF
+    var value: UInt32 { ~state }
+
+    mutating func add(_ data: Data) {
+        data.withUnsafeBytes { raw in
+            Self.table.withUnsafeBufferPointer { table in
+                for b in raw { state = table[Int((state ^ UInt32(b)) & 0xFF)] ^ (state >> 8) }
+            }
+        }
+    }
+}

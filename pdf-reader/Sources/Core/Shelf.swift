@@ -281,6 +281,36 @@ public struct Shelf: Sendable {
         return result
     }
 
+    /// The whole library as one ZIP file, laid out like the backup folder.
+    public func exportBackup(to file: URL) throws -> BackupResult {
+        let fm = FileManager.default
+        var result = BackupResult()
+        let zip = try ZipWriter(url: file)
+        for book in try Self.load(folder: booksDir, repair: false).books {
+            guard fm.fileExists(atPath: fileURL(book).path) else {
+                result.failed.append(book.title)
+                continue
+            }
+            for name in [Self.originalName(book.format), "book.json", "cover.jpg"] {
+                let source = folder(book.id).appendingPathComponent(name)
+                if fm.fileExists(atPath: source.path) { try zip.add(source, as: "\(Self.backupFolder)/\(book.id.uuidString)/\(name)") }
+            }
+            result.books += 1
+            result.copiedFiles += 1
+        }
+        try zip.finish()
+        return result
+    }
+
+    public func restoreBackup(fromFile file: URL) throws -> BackupResult {
+        let zip = try ZipArchive(url: file)
+        guard zip.entries.contains(where: { $0.path.hasPrefix(Self.backupFolder + "/") }) else { throw Failure("This isn't a Folio backup.") }
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("restore-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try zip.extractAll(to: temp)
+        return try restoreBackup(from: temp)
+    }
+
     /// Accepts either the folder that holds "Folio Backup" or that folder itself.
     static func backupRoot(in url: URL) -> URL {
         url.lastPathComponent == backupFolder ? url : url.appendingPathComponent(backupFolder, isDirectory: true)

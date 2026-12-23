@@ -125,5 +125,14 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Settings"])
         sleep(1)
         shot("12 settings")
+        tap(app.buttons["Save a Backup File"])
+        sleep(4)
+        shot("13 backup file")
+        app.terminate()
+        launch(library: library, importing: false)
+        tap(app.buttons["Add books"])
+        tap(app.buttons["Choose Files"])
+        sleep(4)
+        shot("14 file picker")
     }
 }

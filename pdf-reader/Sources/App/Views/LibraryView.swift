@@ -33,8 +33,8 @@ struct LibraryView: View {
                 .navigationTitle(title)
                 .toolbar { toolbar }
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.pdf, .epub], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { library.importFiles(urls) }
+        .sheet(isPresented: $showImporter) {
+            FilePicker(types: [.pdf, .epub], multiple: true) { library.importFiles($0) }.ignoresSafeArea()
         }
         .sheet(isPresented: $showLink) { AddLinkView() }
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -288,6 +288,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picking = Picking.backup
     @State private var showPicker = false
+    @State private var showFilePicker = false
+    @State private var backupFile: URL?
     @State private var trash: [Book] = []
 
     var body: some View {
@@ -297,16 +299,23 @@ struct SettingsView: View {
                     if library.isBackingUp {
                         HStack { Text("Working…"); Spacer(); ProgressView() }
                     } else {
-                        if library.hasBackupFolder { Button("Back Up Now") { library.backUp(); dismiss() } }
-                        Button(library.hasBackupFolder ? "Change Backup Folder" : "Choose Backup Folder") { pick(.backup) }
-                        Button("Restore from Backup") { pick(.restore) }
+                        Button("Save a Backup File") { Task { backupFile = await library.makeBackupFile() } }.disabled(library.books.isEmpty)
+                        Button("Restore from a Backup File") { showFilePicker = true }
                     }
                     if let date = library.lastBackup {
                         LabeledContent("Last backup", value: date.formatted(date: .abbreviated, time: .shortened))
                     }
                 } header: { Text("Backup") } footer: {
-                    Text("Deleting Folio deletes its library. Choose a folder in iCloud Drive and Folio backs up your books and notes there once a day, when you open it.")
+                    Text("Deleting Folio deletes its library. Save the backup file outside Folio, such as in iCloud Drive.")
                 }
+                Section {
+                    if library.hasBackupFolder { Button("Back Up Now") { library.backUp(); dismiss() } }
+                    Button(library.hasBackupFolder ? "Change Backup Folder" : "Choose Backup Folder") { pick(.backup) }
+                    Button("Restore from a Folder") { pick(.restore) }
+                } header: { Text("Daily backup") } footer: {
+                    Text("Folio backs up to this folder once a day, when you open it. If choosing a folder does nothing, iOS doesn't allow it for the way Folio was signed. Use a backup file instead.")
+                }
+                .disabled(library.isBackingUp)
                 Section("Reading") {
                     Toggle("Keep screen on", isOn: Binding(get: { library.settings.keepAwake }, set: { v in library.updateSettings { $0.keepAwake = v } }))
                 }
@@ -333,9 +342,21 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onAppear { trash = library.trashed() }
             .fileImporter(isPresented: $showPicker, allowedContentTypes: [.folder]) { result in
-                guard case .success(let url) = result else { return }
-                if picking == .backup { library.setBackupFolder(url) } else { library.restoreBackup(from: url) }
+                switch result {
+                case .success(let url): if picking == .backup { library.setBackupFolder(url) } else { library.restoreBackup(from: url) }
+                case .failure(let error): library.notice = Library.Notice(title: "Couldn't use that folder", text: error.localizedDescription)
+                }
                 dismiss()
+            }
+            .sheet(isPresented: $showFilePicker) {
+                FilePicker(types: [.zip]) { urls in
+                    if let url = urls.first { library.restoreBackup(from: url) }
+                    dismiss()
+                }
+                .ignoresSafeArea()
+            }
+            .sheet(isPresented: Binding(get: { backupFile != nil }, set: { if !$0 { backupFile = nil } })) {
+                if let backupFile { ShareSheet(items: [backupFile]) { if $0 { library.backupFileSaved() } } }
             }
         }
     }

@@ -130,6 +130,29 @@ final class ShelfTests: XCTestCase {
         XCTAssertEqual(try phone2.restoreBackup(from: drive.appendingPathComponent("Folio Backup")).books, 1)
     }
 
+    func testBackupFileThenRestoreOnANewPhone() throws {
+        var a = try addBook("Émile", bytes: String(repeating: "%PDF big ", count: 300_000))
+        let b = try addBook("Second")
+        a.highlights = [Highlight(section: 1, quote: "q", color: .pink)]
+        try shelf.save(a)
+        let file = root.appendingPathComponent("backup.zip")
+        XCTAssertEqual(try shelf.exportBackup(to: file).books, 2)
+        if let keep = ProcessInfo.processInfo.environment["FOLIO_ZIP"] { try Data(contentsOf: file).write(to: URL(fileURLWithPath: keep)) }
+
+        let phone2 = try Shelf(root: root.appendingPathComponent("Phone2"))
+        XCTAssertEqual(try phone2.restoreBackup(fromFile: file).books, 2)
+        XCTAssertEqual(Set(try phone2.load().books.map(\.id)), [a.id, b.id])
+        XCTAssertEqual(try phone2.load().books.first { $0.id == a.id }, a)
+        XCTAssertEqual(try Data(contentsOf: phone2.fileURL(a)), try Data(contentsOf: shelf.fileURL(a)))
+        XCTAssertTrue(fm.fileExists(atPath: phone2.coverURL(a.id).path))
+
+        // A cut-off or unrelated file explains itself and changes nothing.
+        let cut = root.appendingPathComponent("cut.zip")
+        try Data(contentsOf: file).prefix(100_000).write(to: cut)
+        XCTAssertThrowsError(try phone2.restoreBackup(fromFile: cut))
+        XCTAssertEqual(try phone2.load().books.count, 2)
+    }
+
     func testEmptyLibraryNeverErasesABackup() throws {
         let b = try addBook()
         let drive = root.appendingPathComponent("Drive")

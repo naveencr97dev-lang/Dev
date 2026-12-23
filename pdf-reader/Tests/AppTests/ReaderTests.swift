@@ -99,6 +99,20 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(library.books.first?.highlights.count, 1)
     }
 
+    func testBackupFileRestoresIntoAnEmptyLibrary() async throws {
+        let b = try await add("sample.pdf")
+        library.update(b.id) { $0.highlights = [Highlight(section: 3, quote: "q", color: .blue)] }
+        let made = await library.makeBackupFile()
+        let file = try XCTUnwrap(made)
+        XCTAssertNil(library.notice)
+        let other = root.appendingPathComponent("other")
+        let fresh = Library(root: other)
+        fresh.restoreBackup(from: file)
+        try await wait("restore", 60) { !fresh.isBackingUp }
+        XCTAssertEqual(fresh.notice?.title, "Restore finished")
+        XCTAssertEqual(fresh.books, library.books)
+    }
+
     // MARK: PDF
 
     func testPDFReopensAtTheExactPlace() async throws {
