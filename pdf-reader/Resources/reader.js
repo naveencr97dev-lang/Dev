@@ -120,8 +120,9 @@
 
   function screenSize() { return window.innerWidth + 'x' + window.innerHeight; }
 
-  function hold(offset) {
-    anchor = { x: window.scrollX, y: window.scrollY, offset: offset, until: Date.now() + 3000, tries: 0 };
+  // target: what was asked for, so a new layout can go there again rather than to where the old one ended up.
+  function hold(offset, target) {
+    anchor = { target: target || null, x: window.scrollX, y: window.scrollY, offset: offset, until: Date.now() + 3000, tries: 0 };
     // A reset doesn't always send a scroll event, so look again a few times.
     [100, 400, 1000, 2000].forEach(function (ms) { setTimeout(report, ms); });
   }
@@ -240,13 +241,23 @@
     post(msg);
   }
 
+  // Goes to {offset, fraction} | {id} | {end: true}.
+  function aim(t) {
+    if (t.id) {
+      var el = document.getElementById(t.id) || document.getElementsByName(t.id)[0];
+      if (el) goBox(el.getClientRects()[0] || el.getBoundingClientRect(), 6); else goFraction(0);
+    } else if (t.end) goFraction(1);
+    else goPlace(t);
+  }
+
   function relayout() {
-    var keep = place;
+    var keep = place, target = anchor && anchor.target;
     ready = false;
     layout();
-    goPlace(keep);
-    hold(keep.offset);
+    aim(target || keep);
+    hold(target ? -1 : keep.offset, target);
     ready = true;
+    if (target) { lastSent = ''; report(); return; }
     place = keep;
     lastSent = '';
     var msg = { type: 'place', offset: keep.offset, fraction: fraction(), page: page(), pages: pageCount() };
@@ -281,13 +292,16 @@
 
     go: function (t) {
       ready = false;
-      if (t.match) this.find(t.match, t.matchFraction || 0);
-      else if (t.id) {
-        var el = document.getElementById(t.id) || document.getElementsByName(t.id)[0];
-        if (el) goBox(el.getClientRects()[0] || el.getBoundingClientRect(), 6); else goFraction(0);
-      } else if (t.end) goFraction(1);
-      else goPlace({ offset: t.offset === undefined || t.offset === null ? -1 : t.offset, fraction: t.fraction || 0 });
-      hold(!t.match && !t.id && !t.end && t.offset >= 0 ? t.offset : -1);
+      if (t.match) {
+        // A search result keeps its own spot in the text from here on.
+        var found = this.find(t.match, t.matchFraction || 0);
+        hold(found < 0 ? -1 : found, null);
+        if (found >= 0) place = { offset: found, fraction: fraction() };
+      } else {
+        if (!t.id && !t.end) t = { offset: t.offset === undefined || t.offset === null ? -1 : t.offset, fraction: t.fraction || 0 };
+        aim(t);
+        hold(t.offset >= 0 ? t.offset : -1, t.id || t.end ? t : null);
+      }
       ready = true;
       lastSent = '';
       report();
@@ -357,24 +371,24 @@
       return document.querySelectorAll('mark.folio-hl').length;
     },
 
-    // Goes to the match nearest to a fraction of the chapter's text and marks it for a moment.
+    // Goes to the match nearest to a fraction of the chapter's text and marks it for a moment. Returns its offset, or -1.
     find: function (match, near) {
       unwrap('mark.folio-find');
       var t = text().text;
       var words = match.trim().split(/\s+/).map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
-      if (!words[0]) return false;
+      if (!words[0]) return -1;
       var re = new RegExp(words.join('\\s*'), 'g'), m, best = null, gap = 2;
       while ((m = re.exec(t))) {
         var d = Math.abs(m.index / Math.max(1, t.length) - near);
         if (d < gap) { gap = d; best = m; }
         if (re.lastIndex === m.index) re.lastIndex++;
       }
-      if (!best) { goFraction(near); return false; }
+      if (!best) { goFraction(near); return -1; }
       wrap(best.index, best.index + best[0].length, 'folio-find', {});
       var box = rectAt(best.index);
       if (box) goBox(box, window.innerHeight / 3);
       setTimeout(function () { unwrap('mark.folio-find'); }, 2500);
-      return true;
+      return best.index;
     },
 
     setNext: function (label) {

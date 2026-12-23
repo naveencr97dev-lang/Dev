@@ -111,6 +111,20 @@ ${Array.from({ length: 40 }, (_, k) => para(k + 40)).join('')}</body></html>`;
     ok(await page.evaluate(() => innerWidth === 402 && window.Folio.shows(9000) && window.__log.filter(m => m.type === 'place').pop().offset === 9000), mode + ' phone viewport');
     await context.close();
   }
+  // The page is resized while a chapter opens: the end, a link and a search result stay the target.
+  for (const mode of ['paged', 'scroll']) {
+    for (const [name, target, there] of [
+      ['end', { end: true }, () => window.Folio.turn(1) === false],
+      ['link', { id: 'mid' }, () => { const b = document.getElementById('mid').getBoundingClientRect(); return b.left >= 0 && b.left < innerWidth && b.top >= 0 && b.top < innerHeight; }],
+      ['search', { match: 'marker55.', matchFraction: 0.7 }, () => window.Folio.shows(document.body.textContent.indexOf('marker55.'))]]) {
+      const page = await browser.newPage({ viewport: { width: 980, height: 1700 } });
+      await page.setContent(html.replace('<body>\n', '<body>')); await page.evaluate(js);
+      await page.evaluate(a => window.Folio.open(a), { css: css(mode), paged: mode === 'paged', target });
+      await page.setViewportSize({ width: 402, height: 740 }); await page.waitForTimeout(500);
+      ok(await page.evaluate(there), `${mode} ${name} kept when resized while opening`);
+      await page.close();
+    }
+  }
   // A chapter with one short line, and an empty one.
   for (const body of ['<p>Short.</p>', '']) {
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
