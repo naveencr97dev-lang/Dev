@@ -1,36 +1,36 @@
 feature,area,priority,original,clone,notes
-Import PDF and EPUB from Files and Share sheet,import,must,yes,no,S03
-Add a book from a web link,import,must,no,no,Ours: paste a direct link and it downloads
-Font size spacing and margins for EPUB,reader,must,yes,no,Kindle and Yomu
-Page colours white sepia green black,reader,must,yes,no,Kindle
-Dictionary look up,reader,must,yes,no,Kindle; use the iOS dictionary
-Percent read and time left in chapter,reader,should,yes,no,Kindle
-Notebook of all highlights with export,markup,should,yes,no,Kindle
+Import PDF and EPUB from Files and Share sheet,import,must,yes,yes,S03
+Add a book from a web link,import,must,no,yes,Ours: paste a direct link and it downloads
+Font size spacing and margins for EPUB,reader,must,yes,yes,Kindle and Yomu
+Page colours white sepia green black,reader,must,yes,yes,Kindle
+Dictionary look up,reader,must,yes,yes,Kindle; use the iOS dictionary
+Percent read and time left in chapter,reader,should,yes,part,Kindle; built: percent only
+Notebook of all highlights with export,markup,should,yes,yes,Kindle
 Reading streaks and goals,habit,could,yes,no,Kindle
 Reading ruler,reader,could,yes,no,Kindle
-Import many files at once,import,must,yes,no,Yomu
-Library with covers and search,library,must,yes,no,S01
-Continue reading in one tap,library,must,yes,no,F01
-Folders,library,must,yes,no,Yomu and GoodReader
-Page mode and continuous scroll,reader,must,yes,no,PDFgear and GoodReader; a reviewer says Yomu has no PDF scroll
-Contents outline,reader,must,yes,no,S06
-Go to page and thumbnails,reader,must,yes,no,S07
-Find in book,reader,must,yes,no,S08
-Bookmarks,markup,must,yes,no,PDFgear and GoodReader
-Dark mode,reader,must,yes,no,All three
-Highlights and notes in PDF and EPUB,markup,must,yes,no,PDFgear and GoodReader; Yomu lacks it for PDF
-PDF margin crop remembered per book,reader,must,yes,no,GoodReader; odd and even pages
-Page lock,reader,must,yes,no,GoodReader
-Exact position restored after every close,reader,must,no,no,FIX: reviewers report lost place
-Back button after any jump,reader,should,no,no,FIX: requested by a Yomu reviewer
+Import many files at once,import,must,yes,yes,Yomu
+Library with covers and search,library,must,yes,yes,S01
+Continue reading in one tap,library,must,yes,yes,F01
+Folders,library,must,yes,part,Yomu and GoodReader; built: as collections
+Page mode and continuous scroll,reader,must,yes,yes,PDFgear and GoodReader; a reviewer says Yomu has no PDF scroll
+Contents outline,reader,must,yes,yes,S06
+Go to page and thumbnails,reader,must,yes,part,S07; built: go to page and slider only
+Find in book,reader,must,yes,yes,S08
+Bookmarks,markup,must,yes,yes,PDFgear and GoodReader
+Dark mode,reader,must,yes,yes,All three
+Highlights and notes in PDF and EPUB,markup,must,yes,yes,PDFgear and GoodReader; Yomu lacks it for PDF
+PDF margin crop remembered per book,reader,must,yes,yes,GoodReader; odd and even pages
+Page lock,reader,must,yes,yes,GoodReader
+Exact position restored after every close,reader,must,no,yes,FIX: reviewers report lost place
+Back button after any jump,reader,should,no,yes,FIX: requested by a Yomu reviewer
 Two-page view with cover offset,reader,should,no,no,FIX: PDFgear spreads misalign
-Autosave highlights at once,markup,must,no,no,FIX: PDFgear users report lost changes
-One-tap highlight in the last used colour,markup,must,no,no,FIX: 4 Kindle reviewers dislike the extra taps
-Lock text size against accidental pinch,reader,should,no,no,FIX: requested by a Kindle reviewer
-No store or promotions in the library,trust,must,no,no,FIX: Kindle reviewers dislike them
-No forced rating prompt,trust,must,no,no,FIX: 5 PDFgear reviewers complained
-Tags and custom sort,library,should,yes,no,Yomu
-Edit title author and cover,library,should,yes,no,Yomu
+Autosave highlights at once,markup,must,no,yes,FIX: PDFgear users report lost changes
+One-tap highlight in the last used colour,markup,must,no,yes,FIX: 4 Kindle reviewers dislike the extra taps
+Lock text size against accidental pinch,reader,should,no,yes,FIX: requested by a Kindle reviewer
+No store or promotions in the library,trust,must,no,yes,FIX: Kindle reviewers dislike them
+No forced rating prompt,trust,must,no,yes,FIX: 5 PDFgear reviewers complained
+Tags and custom sort,library,should,yes,part,Yomu; built: collections and four sort orders
+Edit title author and cover,library,should,yes,part,Yomu; built: title and author only
 iCloud sync,sync,should,yes,no,Yomu Pro
 Recent books widget,library,could,yes,no,Yomu
 Read aloud,reader,could,yes,no,GoodReader
