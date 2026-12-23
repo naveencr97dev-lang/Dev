@@ -51,10 +51,16 @@ final class ReaderTests: XCTestCase {
         view.frame = host.bounds
         host.addSubview(view)
         reader.apply(library.settings, dark: false)
-        try await wait("open") { !reader.isLoading }
+        try await wait("open", 60) { !reader.isLoading }
         try await Task.sleep(for: .milliseconds(900))
         XCTAssertNil(reader.failure)
         return reader
+    }
+
+    /// Waits for the page to come to rest, then reads the place from the screen itself.
+    private func settle(_ r: PDFReader) async throws {
+        try await wait("settle") { !r.isPlacing }
+        r.capture()
     }
 
     private func close(_ reader: Reader) {
@@ -99,13 +105,14 @@ final class ReaderTests: XCTestCase {
             for place in [Position(section: 7, fraction: paged ? 0 : 0.4), Position(section: 29), Position(section: 0)] {
                 let r = try await open(PDFReader(book: library.book(b.id)!, library: library), paged: paged)
                 r.move(to: place)
-                try await Task.sleep(for: .milliseconds(600))
+                try await settle(r)
                 close(r)
                 let saved = library.book(b.id)!.position
                 XCTAssertEqual(saved.section, place.section, "paged \(paged)")
                 XCTAssertEqual(saved.fraction, place.fraction, accuracy: 0.02, "paged \(paged) page \(place.section)")
                 // Open and close again without moving: no drift.
                 let again = try await open(PDFReader(book: library.book(b.id)!, library: library), paged: paged)
+                try await settle(again)
                 close(again)
                 XCTAssertEqual(library.book(b.id)!.position.section, saved.section)
                 XCTAssertEqual(library.book(b.id)!.position.fraction, saved.fraction, accuracy: 0.01, "drift, paged \(paged)")
@@ -118,30 +125,52 @@ final class ReaderTests: XCTestCase {
         let b = try await add("sample.pdf")
         let r = try await open(PDFReader(book: b, library: library))
         r.move(to: Position(section: 12, fraction: 0.3))
-        try await Task.sleep(for: .milliseconds(600))
+        try await settle(r)
         let view = r.makeView(), wide = r.pdf.scaleFactor
         view.frame = CGRect(x: 0, y: 0, width: 740, height: 402)
-        try await Task.sleep(for: .milliseconds(800))
-        r.capture()
+        try await Task.sleep(for: .milliseconds(300))
+        try await settle(r)
         XCTAssertEqual(r.place.section, 12)
         XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)
         view.frame = CGRect(x: 0, y: 0, width: 402, height: 740)
-        try await Task.sleep(for: .milliseconds(800))
+        try await settle(r)
 
         library.update(b.id) { $0.trimMargins = true }
         r.applyTrim()
         try await wait("trim") { r.pdf.document!.page(at: 3)!.bounds(for: .cropBox).width < 380 }
-        try await Task.sleep(for: .milliseconds(800))
-        r.capture()
+        try await Task.sleep(for: .milliseconds(300))
+        try await settle(r)
         XCTAssertGreaterThan(r.pdf.scaleFactor, wide * 1.1, "text gets larger")
         XCTAssertEqual(r.place.section, 12)
         XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)
         library.update(b.id) { $0.trimMargins = false }
         r.applyTrim()
-        try await Task.sleep(for: .milliseconds(800))
-        r.capture()
+        try await Task.sleep(for: .milliseconds(300))
+        try await settle(r)
         XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)
         close(r)
+    }
+
+    func testClosingEarlyKeepsThePlace() async throws {
+        for (name, place) in [("sample.pdf", Position(section: 12, fraction: 0.3)), ("long.epub", Position(section: 1, fraction: 0.5, offset: 7000))] {
+            let b = try await add(name)
+            library.setPlace(place, in: b.id)
+            for delay in [0, 100, 300, 700, 1500] {
+                let book = library.book(b.id)!
+                let r: Reader = book.format == .pdf ? PDFReader(book: book, library: library) : EPUBReader(book: book, library: library)
+                let view = r.makeView(), host = window.rootViewController!.view!
+                view.frame = host.bounds
+                host.addSubview(view)
+                r.apply(library.settings, dark: false)
+                try await Task.sleep(for: .milliseconds(delay))
+                close(r)
+                view.removeFromSuperview()
+                let now = library.book(b.id)!.position
+                XCTAssertEqual(now.section, place.section, "\(name) closed after \(delay) ms")
+                if place.offset != nil { XCTAssertEqual(now.offset, place.offset, "\(name) closed after \(delay) ms") }
+                else { XCTAssertEqual(now.fraction, place.fraction, accuracy: 0.01, "\(name) closed after \(delay) ms") }
+            }
+        }
     }
 
     func testPDFHighlightSearchAndContents() async throws {
@@ -190,10 +219,13 @@ final class ReaderTests: XCTestCase {
             XCTAssertEqual(saved.section, 1)
             XCTAssertGreaterThan(saved.offset ?? 0, 3000)
             let again = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
+            try await Task.sleep(for: .milliseconds(1500))
+            let shown = try await js(again, "Folio.shows(\(saved.offset ?? -1))") as? Bool
+            XCTAssertEqual(shown, true, "the saved text is on screen, paged \(paged)")
             close(again)
             let second = library.book(b.id)!.position
             XCTAssertEqual(second.section, 1)
-            XCTAssertEqual(Double(second.offset ?? -1), Double(saved.offset ?? -9), accuracy: 60, "paged \(paged)")
+            XCTAssertEqual(second.offset, saved.offset, "paged \(paged)")
         }
     }
 
@@ -202,8 +234,8 @@ final class ReaderTests: XCTestCase {
         for paged in [true, false] {
             let r = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
             r.move(to: Position(section: 1, fraction: 0.5))
-            try await Task.sleep(for: .milliseconds(1200))
-            r.capture()
+            try await wait("chapter 2") { r.place.section == 1 && r.place.offset != nil }
+            try await Task.sleep(for: .milliseconds(1500))
             let start = try XCTUnwrap(r.place.offset)
             XCTAssertGreaterThan(start, 3000)
             library.updateSettings { $0.fontSize = 180 }
@@ -215,10 +247,11 @@ final class ReaderTests: XCTestCase {
             library.updateSettings { $0.fontSize = 100 }
             r.apply(library.settings, dark: false)
             try await Task.sleep(for: .milliseconds(900))
-            r.capture()
+            try await Task.sleep(for: .milliseconds(1000))
             XCTAssertEqual(r.place.section, 1)
-            // Within about a page (a page holds roughly 900 characters).
-            XCTAssertEqual(Double(r.place.offset ?? 0), Double(start), accuracy: 900, "paged \(paged)")
+            XCTAssertEqual(r.place.offset, start, "paged \(paged)")
+            let shown = try await js(r, "Folio.shows(\(start))") as? Bool
+            XCTAssertEqual(shown, true, "the same text is on screen, paged \(paged)")
             close(r)
         }
     }
@@ -255,9 +288,12 @@ final class ReaderTests: XCTestCase {
         let hits = await r.search("the")
         let hit = try XCTUnwrap(hits.last)
         r.open(hit)
-        try await wait("open hit") { r.place.section == hit.section }
-        try await Task.sleep(for: .milliseconds(500))
-        let marks = try await js(r, "document.querySelectorAll('mark.folio-find').length") as? Int
+        // The mark fades after a moment, so look for it straight away.
+        var marks: Int?
+        for _ in 0..<100 where (marks ?? 0) == 0 {
+            marks = try? await js(r, "document.querySelectorAll('mark.folio-find').length") as? Int
+            try await Task.sleep(for: .milliseconds(100))
+        }
         XCTAssertGreaterThan(marks ?? 0, 0)
 
         _ = try await js(r, "var p = document.querySelector('p'); var s = getSelection(); s.removeAllRanges(); var a = document.createRange(); a.selectNodeContents(p); s.addRange(a); 1")

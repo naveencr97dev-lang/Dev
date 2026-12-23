@@ -17,7 +17,9 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
     private var trimTask: Task<Void, Never>?
     private var paged: Bool?
     /// Ignores movement caused by our own layout changes.
-    private var isPlacing = false
+    private(set) var isPlacing = false
+    /// The screen was touched since we last placed the page, so movement may be the reader's own.
+    private var touched = false
     private var isReady = false
 
     var url: URL { library.shelf!.fileURL(book) }
@@ -75,6 +77,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         ]
         drawHighlights()
         container.onResize = { [weak self] in self?.resized() }
+        container.onTouch = { [weak self] in self?.touched = true }
         isLoading = false
         isReady = true
         if container.bounds.width > 1 { resized() }
@@ -176,14 +179,33 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         pdf.go(to: PDFDestination(page: page, at: point))
         place = p
         label = pageLabel(p.section)
-        // PDFKit finishes laying out a moment later and can drift; settle on the exact spot again.
+        touched = false
+        // PDFKit goes on laying out for a while and can drift. Hold the place until it stays put,
+        // or the reader moves. Until then nothing is saved, so closing early keeps the right place.
         settle = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
+            var calm = 0
+            for round in 0..<15 where calm < 4 {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard let self, !Task.isCancelled else { return }
+                let away = self.isAway(from: p)
+                if self.touched {
+                    if away { break }
+                    calm += 1
+                } else {
+                    if away || round == 0 { self.pdf.go(to: PDFDestination(page: page, at: point)) }
+                    // Some places can't be reached exactly, such as the foot of the last page.
+                    calm = away && !self.isAway(from: p) ? 0 : calm + 1
+                }
+            }
             guard let self, !Task.isCancelled else { return }
-            self.pdf.go(to: PDFDestination(page: page, at: point))
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { self.isPlacing = false }
+            self.isPlacing = false
+            if self.touched { self.settleSoon() }
         }
+    }
+
+    private func isAway(from p: Position) -> Bool {
+        guard let now = currentPlace() else { return false }
+        return now.section != p.section || abs(now.fraction - p.fraction) > 0.01
     }
 
     private func fullBox(_ page: PDFPage, _ index: Int) -> CGRect { fullBoxes[index] ?? page.bounds(for: .cropBox) }
@@ -232,6 +254,8 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
 
     override func turn(_ direction: Int) {
         if paged == true {
+            settle?.cancel()
+            isPlacing = false
             if direction > 0 { pdf.goToNextPage(nil) } else { pdf.goToPreviousPage(nil) }
         } else {
             guard let document, let page = pdf.currentPage else { return }

@@ -130,7 +130,13 @@ class Reader: NSObject, ObservableObject {
 /// Tells its owner when it gets a size, so a place can be restored after layout and rotation.
 final class SizedView: UIView {
     var onResize: (() -> Void)?
+    var onTouch: (() -> Void)?
     private var last = CGSize.zero
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches { onTouch?() }
+        return super.hitTest(point, with: event)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

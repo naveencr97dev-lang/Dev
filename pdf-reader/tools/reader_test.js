@@ -61,6 +61,12 @@ ${Array.from({ length: 40 }, (_, k) => para(k + 40)).join('')}</body></html>`;
       await page.setViewportSize(v); await page.waitForTimeout(400); ok(await visible(55), mode + ' kept after rotation');
     }
 
+    // The web view resets the scroll while settling: the place holds. The reader scrolls: it follows.
+    await go({ offset: target }); await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(600);
+    ok(await visible(55) && (await place()).offset === target, mode + ' kept after a stray scroll');
+    await page.evaluate(() => { window.dispatchEvent(new Event('touchstart')); window.scrollTo(0, 0); }); await page.waitForTimeout(400);
+    ok((await place()).offset < 12, mode + ' follows the reader');
+
     await go({ id: 'mid' });
     ok(await page.evaluate(() => { const b = document.getElementById('mid').getBoundingClientRect(); return b.left >= 0 && b.left < innerWidth && b.top >= 0 && b.top < innerHeight; }), mode + ' link target');
     await go({ end: true }); ok(await visible(79), mode + ' open at the end');
@@ -87,6 +93,16 @@ ${Array.from({ length: 40 }, (_, k) => para(k + 40)).join('')}</body></html>`;
     ok(await visible(79), mode + ' search near the end');
     if (process.argv[3]) { await go({ offset: target }, mode, { highlights: hl }); await page.screenshot({ path: `${process.argv[3]}/${mode}.png` }); }
     await page.close();
+  }
+  // A phone lays a page out 980 wide until told otherwise. The place must survive that.
+  for (const mode of ['paged', 'scroll']) {
+    const context = await browser.newContext({ viewport: { width: 402, height: 740 }, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    await page.setContent(html); await page.evaluate(js);
+    await page.evaluate(a => window.Folio.open(a), { css: css(mode), paged: mode === 'paged', target: { offset: 9000 } });
+    await page.waitForTimeout(700);
+    ok(await page.evaluate(() => innerWidth === 402 && window.Folio.shows(9000) && window.__log.filter(m => m.type === 'place').pop().offset === 9000), mode + ' phone viewport');
+    await context.close();
   }
   // A chapter with one short line, and an empty one.
   for (const body of ['<p>Short.</p>', '']) {

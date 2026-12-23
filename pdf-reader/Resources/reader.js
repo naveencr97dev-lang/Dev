@@ -5,6 +5,9 @@
   if (window.Folio) return;
 
   var paged = false, ready = false, place = { offset: -1, fraction: 0 }, lastSent = '', timer = null, index = null;
+  // Where we last put the page, and the screen size it was laid out for. The web view can reset the scroll
+  // while it is still settling, and that must not be taken for the reader moving.
+  var anchor = null, size = '';
 
   function post(msg) {
     try { window.webkit.messageHandlers.folio.postMessage(msg); } catch (e) { (window.__log = window.__log || []).push(msg); }
@@ -19,6 +22,9 @@
     }
     m.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
   }
+
+  // Before the first layout, so the page starts out at the width of the phone.
+  ensureViewport();
 
   // MARK: Text offsets
 
@@ -112,8 +118,15 @@
   function page() { return paged ? Math.min(pageCount() - 1, Math.max(0, Math.round(window.scrollX / pageWidth()))) : 0; }
   function maxScroll() { return Math.max(0, scroller().scrollHeight - window.innerHeight); }
 
+  function screenSize() { return window.innerWidth + 'x' + window.innerHeight; }
+
+  function hold(offset) {
+    anchor = { x: window.scrollX, y: window.scrollY, offset: offset, until: Date.now() + 3000 };
+  }
+
   // Pads the last page to a full screen, so it can be scrolled to exactly.
   function layout() {
+    size = screenSize();
     var end = document.getElementById('folio-end');
     if (end) end.parentNode.removeChild(end);
     if (!paged) return;
@@ -202,7 +215,13 @@
 
   function report() {
     if (!ready) return;
-    var o = firstVisible();
+    if (size !== screenSize()) { relayout(); return; }
+    if (anchor && Math.abs(window.scrollX - anchor.x) + Math.abs(window.scrollY - anchor.y) > 2) {
+      if (Date.now() < anchor.until) { window.scrollTo(anchor.x, anchor.y); return; }
+      anchor = null;
+    }
+    // Until the reader moves, keep the exact place asked for, so reopening never drifts.
+    var o = anchor && anchor.offset >= 0 ? anchor.offset : firstVisible();
     place = { offset: o < 0 ? -1 : Math.floor(o), fraction: fraction() };
     var msg = { type: 'place', offset: place.offset, fraction: place.fraction, page: page(), pages: pageCount() };
     var key = JSON.stringify(msg);
@@ -216,6 +235,7 @@
     ready = false;
     layout();
     goPlace(keep);
+    hold(keep.offset);
     ready = true;
     place = keep;
     lastSent = '';
@@ -257,6 +277,7 @@
         if (el) goBox(el.getClientRects()[0] || el.getBoundingClientRect(), 6); else goFraction(0);
       } else if (t.end) goFraction(1);
       else goPlace({ offset: t.offset === undefined || t.offset === null ? -1 : t.offset, fraction: t.fraction || 0 });
+      hold(!t.match && !t.id && !t.end && t.offset >= 0 ? t.offset : -1);
       ready = true;
       lastSent = '';
       report();
@@ -273,6 +294,7 @@
 
     // Turns one screen. Returns false at the start or end of the chapter.
     turn: function (dir) {
+      anchor = null;
       if (paged) {
         var n = page() + dir;
         if (n < 0 || n >= pageCount()) return false;
@@ -284,6 +306,12 @@
       }
       report();
       return true;
+    },
+
+    // Whether the text at an offset is on screen.
+    shows: function (offset) {
+      var b = rectAt(offset);
+      return !!b && b.right > 0 && b.left < window.innerWidth && b.bottom > 0 && b.top < window.innerHeight;
     },
 
     selection: function () {
@@ -348,6 +376,11 @@
     clearTimeout(timer);
     timer = setTimeout(report, 200);
   }, { passive: true });
+
+  // From here on, movement is the reader's own.
+  ['touchstart', 'wheel', 'keydown'].forEach(function (name) {
+    window.addEventListener(name, function () { if (anchor) anchor.until = 0; }, { passive: true, capture: true });
+  });
 
   var resizeTimer = null;
   window.addEventListener('resize', function () {
