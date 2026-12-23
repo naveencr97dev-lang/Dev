@@ -40,7 +40,10 @@ struct LibraryView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $editing) { BookDetailsView(book: $0) }
         .fullScreenCover(item: $reading) { ReaderView(book: $0, library: library) }
-        .alert(item: $library.notice) { Alert(title: Text($0.title), message: Text($0.text)) }
+        // While a book is open its own screen shows notices, as this one is covered.
+        .alert(item: Binding(get: { reading == nil ? library.notice : nil }, set: { library.notice = $0 })) {
+            Alert(title: Text($0.title), message: Text($0.text))
+        }
         .onChange(of: library.collections) { _, all in
             if case .collection(let c) = filter, !all.contains(c) { filter = .all }
         }

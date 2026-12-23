@@ -75,6 +75,7 @@ struct ReaderView: View {
             }
         }
         .sheet(item: $editing) { HighlightEditor(reader: reader, highlight: $0) }
+        .alert(item: $library.notice) { Alert(title: Text($0.title), message: Text($0.text)) }
     }
 
     // MARK: Bars
