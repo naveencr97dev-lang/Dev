@@ -179,7 +179,7 @@ final class ReaderTests: XCTestCase {
     private func js(_ r: EPUBReader, _ code: String) async throws -> Any? { try await r.web!.evaluateJavaScript(code) }
 
     func testEPUBReopensAtTheExactPlace() async throws {
-        let b = try await add("sample.epub")
+        let b = try await add("long.epub")
         for paged in [true, false] {
             let r = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
             r.move(to: Position(section: 1, fraction: 0.5))
@@ -188,7 +188,7 @@ final class ReaderTests: XCTestCase {
             close(r)
             let saved = library.book(b.id)!.position
             XCTAssertEqual(saved.section, 1)
-            XCTAssertGreaterThan(saved.offset ?? 0, 50)
+            XCTAssertGreaterThan(saved.offset ?? 0, 3000)
             let again = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
             close(again)
             let second = library.book(b.id)!.position
@@ -197,19 +197,47 @@ final class ReaderTests: XCTestCase {
         }
     }
 
+    func testEPUBKeepsPlaceThroughFontAndRotation() async throws {
+        let b = try await add("long.epub")
+        for paged in [true, false] {
+            let r = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
+            r.move(to: Position(section: 1, fraction: 0.5))
+            try await Task.sleep(for: .milliseconds(1200))
+            r.capture()
+            let start = try XCTUnwrap(r.place.offset)
+            XCTAssertGreaterThan(start, 3000)
+            library.updateSettings { $0.fontSize = 180 }
+            r.apply(library.settings, dark: false)
+            try await Task.sleep(for: .milliseconds(900))
+            r.makeView().frame = CGRect(x: 0, y: 0, width: 740, height: 402)
+            try await Task.sleep(for: .milliseconds(900))
+            r.makeView().frame = CGRect(x: 0, y: 0, width: 402, height: 740)
+            library.updateSettings { $0.fontSize = 100 }
+            r.apply(library.settings, dark: false)
+            try await Task.sleep(for: .milliseconds(900))
+            r.capture()
+            XCTAssertEqual(r.place.section, 1)
+            // Within about a page (a page holds roughly 900 characters).
+            XCTAssertEqual(Double(r.place.offset ?? 0), Double(start), accuracy: 900, "paged \(paged)")
+            close(r)
+        }
+    }
+
     func testEPUBTurnsThroughTheWholeBookAndBack() async throws {
-        let b = try await add("sample.epub")
+        let b = try await add("long.epub")
         let r = try await open(EPUBReader(book: b, library: library), paged: true)
         r.move(to: .start)
         try await Task.sleep(for: .milliseconds(500))
         for direction in [1, -1] {
-            var stuck = 0
+            var stuck = 0, pages = 0
             for _ in 0..<400 where stuck < 6 {
                 let before = r.place
                 r.turn(direction)
                 try await Task.sleep(for: .milliseconds(120))
                 stuck = r.place == before ? stuck + 1 : 0
+                if stuck == 0 { pages += 1 }
             }
+            XCTAssertGreaterThan(pages, 20)
             if direction == 1 {
                 XCTAssertEqual(r.progress, 1, accuracy: 0.001)
             } else {

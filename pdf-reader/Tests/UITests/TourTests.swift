@@ -59,6 +59,12 @@ final class TourTests: XCTestCase {
         tap(app.switches["Trim margins"].switches.firstMatch)
         sleep(2)
         shot("04 pdf display")
+        for colour in ["Black", "Sepia", "Automatic"] {
+            tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Page colour'")).firstMatch)
+            tap(app.buttons[colour])
+            sleep(1)
+            if colour != "Automatic" { shot("04 pdf \(colour)") }
+        }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         app.swipeDown(velocity: .fast)
         sleep(1)
