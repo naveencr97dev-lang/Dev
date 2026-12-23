@@ -1,7 +1,7 @@
 # What users dislike, and what we fix
 
-Sample: 475 US App Store reviews pulled 2026-12-23 from Apple's public feed: Yomu 195,
-PDFgear 180, GoodReader 100. One store only, and some feed pages failed to load. Only 2 of the
+Sample: 775 US App Store reviews pulled 2026-12-23 from Apple's public feed: Yomu 195,
+PDFgear 180, GoodReader 100, Kindle 300. One store only, and some feed pages failed to load. Only 2 of the
 GoodReader reviews are from the last six months, so treat its complaints as possibly fixed.
 Keyword matching was used to find themes; the counts below were then read by hand.
 Quotes are verbatim. Links go to each app's review page, because the feed gives no link per review.
@@ -9,6 +9,7 @@ Quotes are verbatim. Links go to each app's review page, because the feed gives 
 - Yomu: https://apps.apple.com/us/app/id562211012?see-all=reviews
 - PDFgear: https://apps.apple.com/us/app/id6465897558?see-all=reviews
 - GoodReader: https://apps.apple.com/us/app/id777310222?see-all=reviews
+- Kindle: https://apps.apple.com/us/app/id302584613?see-all=reviews
 
 ## Findings
 
@@ -31,18 +32,29 @@ Quotes are verbatim. Links go to each app's review page, because the feed gives 
    - "The new version's design and user interface is worse in nearly every measurable way."
      (1 star, 2019-03-20)
 
+5. **Kindle has the best reading features, wrapped in a store.** Reviewers complain about slower
+   highlighting, promotions in the library, and layout bugs after recent updates.
+   - "It should not require 3 clicks to apply yellow highlighting" (1 star, 2025-09-11)
+   - "I don't want ads in my library." (3 stars, 2026-06-16)
+   - "Every time I use it, I have to readjust the margins and text size." (1 star, 2026-12-08)
+   - "Please add an option to disable pinch-to-resize text size. I frequently trigger it
+     accidentally, interrupting my reading." (4 stars, 2026-12-21)
+   Few of these reviews discuss reading your own PDF or EPUB files, so this sample says little about
+   how well Kindle handles them.
+
 ## Fix plan
 
 | # | Fix | Size | Evidence |
 |---|---|---|---|
-| 1 | Select, highlight and note inside PDFs | M | Finding 1 |
+| 1 | Select, highlight and note in PDF and EPUB, one tap to highlight | M | Findings 1 and 5 |
 | 2 | Never lose the page: exact restore, page lock, Back after jumps | M | Finding 2 |
 | 3 | Fit width and margin crop, remembered per book | S | Finding 1 |
 | 4 | Save every highlight at once | S | Finding 2 |
 | 5 | Two-page view that respects the cover | S | Finding 2 |
-| 6 | No forced ratings, no ads | S | Finding 3 |
+| 6 | No forced ratings, ads or store | S | Findings 3 and 5 |
+| 7 | Remember text size and margins; allow locking them | S | Finding 5 |
 
 ## Angle
 
-For people whose books are PDFs, a reader that treats a PDF like a real book: a proper library,
-highlights that work, and it never loses your page.
+For people who already have their own PDF and EPUB books: Kindle-style reading without the store.
+A proper library, highlights that work in both formats, and it never loses your page.

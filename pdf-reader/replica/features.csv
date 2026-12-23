@@ -1,5 +1,13 @@
 feature,area,priority,original,clone,notes
-Import PDFs from Files and Share sheet,import,must,yes,no,S03
+Import PDF and EPUB from Files and Share sheet,import,must,yes,no,S03
+Add a book from a web link,import,must,no,no,Ours: paste a direct link and it downloads
+Font size spacing and margins for EPUB,reader,must,yes,no,Kindle and Yomu
+Page colours white sepia green black,reader,must,yes,no,Kindle
+Dictionary look up,reader,must,yes,no,Kindle; use the iOS dictionary
+Percent read and time left in chapter,reader,should,yes,no,Kindle
+Notebook of all highlights with export,markup,should,yes,no,Kindle
+Reading streaks and goals,habit,could,yes,no,Kindle
+Reading ruler,reader,could,yes,no,Kindle
 Import many files at once,import,must,yes,no,Yomu
 Library with covers and search,library,must,yes,no,S01
 Continue reading in one tap,library,must,yes,no,F01
@@ -10,20 +18,23 @@ Go to page and thumbnails,reader,must,yes,no,S07
 Find in book,reader,must,yes,no,S08
 Bookmarks,markup,must,yes,no,PDFgear and GoodReader
 Dark mode,reader,must,yes,no,All three
-Highlights and notes in PDFs,markup,must,yes,no,PDFgear and GoodReader; Yomu lacks it for PDF
-Margin crop remembered per book,reader,must,yes,no,GoodReader; odd and even pages
+Highlights and notes in PDF and EPUB,markup,must,yes,no,PDFgear and GoodReader; Yomu lacks it for PDF
+PDF margin crop remembered per book,reader,must,yes,no,GoodReader; odd and even pages
 Page lock,reader,must,yes,no,GoodReader
 Exact position restored after every close,reader,must,no,no,FIX: reviewers report lost place
 Back button after any jump,reader,should,no,no,FIX: requested by a Yomu reviewer
 Two-page view with cover offset,reader,should,no,no,FIX: PDFgear spreads misalign
 Autosave highlights at once,markup,must,no,no,FIX: PDFgear users report lost changes
+One-tap highlight in the last used colour,markup,must,no,no,FIX: 4 Kindle reviewers dislike the extra taps
+Lock text size against accidental pinch,reader,should,no,no,FIX: requested by a Kindle reviewer
+No store or promotions in the library,trust,must,no,no,FIX: Kindle reviewers dislike them
 No forced rating prompt,trust,must,no,no,FIX: 5 PDFgear reviewers complained
 Tags and custom sort,library,should,yes,no,Yomu
 Edit title author and cover,library,should,yes,no,Yomu
 iCloud sync,sync,should,yes,no,Yomu Pro
 Recent books widget,library,could,yes,no,Yomu
 Read aloud,reader,could,yes,no,GoodReader
-Text reflow,reader,could,yes,no,GoodReader calls it experimental
+PDF text reflow,reader,could,yes,no,GoodReader calls it experimental
 OCR for scanned books,reader,could,no,no,Requested by a Yomu reviewer
 Bookstore and DRM books,store,skip,no,skip,licensing
 PDF editing forms signing conversion,editing,skip,yes,skip,not needed for reading books
