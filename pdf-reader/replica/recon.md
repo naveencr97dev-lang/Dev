@@ -96,10 +96,9 @@ Bookstore and copy-protected (DRM) books (licensing), including books bought fro
 3. Two engines behind one reader screen, so both formats feel the same.
 4. Reflow for PDF. GoodReader itself calls its version experimental, so it is not in the first version.
 
-## Engine proposal
+## Engine (decided)
 
-- **PDF:** Apple's PDFKit. Built in; it covers selection, search, outline and highlights.
-- **EPUB:** Readium Swift Toolkit. Its table lists pagination, scrolling, search and highlighting for
-  reflowable EPUB. It needs iOS 15 and Xcode 16.4 or later, so check the Codemagic Xcode version.
-- **Why not Readium for both:** its table lists PDF highlighting as "want to do", not done. PDF
-  highlights are the main gap we want to fill.
+- **PDF:** Apple's PDFKit.
+- **EPUB:** our own small reader on Apple's web view, started from the Recall app's tested code.
+  Readium was the other choice. We chose no outside libraries, so the app has fewer things that can stop
+  working over the years. Readium also lists PDF highlighting as not done.
