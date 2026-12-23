@@ -1,0 +1,381 @@
+// Folio's EPUB page script, added to every chapter. Talks to the app through messageHandlers.folio.
+// Places are character offsets in the chapter's original text, so they don't move when the font or
+// screen size changes.
+(function () {
+  if (window.Folio) return;
+
+  var paged = false, ready = false, place = { offset: -1, fraction: 0 }, lastSent = '', timer = null, index = null;
+
+  function post(msg) {
+    try { window.webkit.messageHandlers.folio.postMessage(msg); } catch (e) { (window.__log = window.__log || []).push(msg); }
+  }
+
+  function ensureViewport() {
+    var m = document.querySelector('meta[name="viewport"]');
+    if (!m) {
+      m = document.createElement('meta');
+      m.setAttribute('name', 'viewport');
+      (document.head || document.documentElement).appendChild(m);
+    }
+    m.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+  }
+
+  // MARK: Text offsets
+
+  function skipped(node) {
+    for (var p = node.parentNode; p && p !== document.body; p = p.parentNode) {
+      var t = (p.nodeName || '').toLowerCase();
+      if (t === 'script' || t === 'style' || (p.classList && p.classList.contains('folio-next'))) return true;
+    }
+    return false;
+  }
+
+  // Every text node in order, with its start offset in the joined text.
+  function text() {
+    if (index) return index;
+    var nodes = [], starts = [], parts = [], pos = 0, n;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+    while ((n = walker.nextNode())) {
+      if (skipped(n)) continue;
+      nodes.push(n); starts.push(pos); parts.push(n.data); pos += n.data.length;
+    }
+    index = { nodes: nodes, starts: starts, text: parts.join('') };
+    return index;
+  }
+
+  function nodeAt(offset) {
+    var idx = text(), lo = 0, hi = idx.nodes.length - 1;
+    if (hi < 0) return null;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (idx.starts[mid] <= offset) lo = mid; else hi = mid - 1;
+    }
+    return { node: idx.nodes[lo], at: Math.min(Math.max(0, offset - idx.starts[lo]), idx.nodes[lo].data.length) };
+  }
+
+  function offsetOf(container, offset) {
+    var idx = text();
+    if (container.nodeType === 3) {
+      var i = idx.nodes.indexOf(container);
+      return i < 0 ? -1 : idx.starts[i] + offset;
+    }
+    // A position between elements: count the text before it.
+    var r = document.createRange();
+    r.setStart(container, offset);
+    for (var k = 0; k < idx.nodes.length; k++) {
+      if (r.comparePoint(idx.nodes[k], 0) >= 0) return idx.starts[k];
+    }
+    return idx.text.length;
+  }
+
+  // MARK: Highlights
+
+  function wrap(start, end, cls, attrs) {
+    var idx = text(), marks = [];
+    for (var k = 0; k < idx.nodes.length; k++) {
+      var ns = idx.starts[k], node = idx.nodes[k], len = node.data.length;
+      if (ns + len <= start) continue;
+      if (ns >= end) break;
+      // White space between blocks has no box of its own; wrapping it can break tables and lists.
+      if (!node.data.trim() && !/^(p|span|a|em|i|b|strong|h[1-6]|li|td|q|cite|mark)$/i.test(node.parentNode.nodeName)) continue;
+      var a = Math.max(start, ns) - ns, b = Math.min(end, ns + len) - ns, mid = node;
+      if (b <= a) continue;
+      if (a > 0) mid = mid.splitText(a);
+      if (b - a < mid.data.length) mid.splitText(b - a);
+      var mark = document.createElement('mark');
+      mark.className = cls;
+      for (var key in attrs) mark.setAttribute(key, attrs[key]);
+      mid.parentNode.insertBefore(mark, mid);
+      mark.appendChild(mid);
+      marks.push(mark);
+    }
+    index = null;
+    return marks;
+  }
+
+  function unwrap(selector) {
+    var marks = document.querySelectorAll(selector);
+    for (var i = 0; i < marks.length; i++) {
+      var m = marks[i], p = m.parentNode;
+      while (m.firstChild) p.insertBefore(m.firstChild, m);
+      p.removeChild(m);
+      p.normalize();
+    }
+    if (marks.length) index = null;
+  }
+
+  // MARK: Layout and place
+
+  function scroller() { return document.scrollingElement || document.documentElement; }
+  function pageWidth() { return window.innerWidth; }
+  function pageCount() { return paged ? Math.max(1, Math.round(scroller().scrollWidth / pageWidth())) : 1; }
+  function page() { return paged ? Math.min(pageCount() - 1, Math.max(0, Math.round(window.scrollX / pageWidth()))) : 0; }
+  function maxScroll() { return Math.max(0, scroller().scrollHeight - window.innerHeight); }
+
+  // Pads the last page to a full screen, so it can be scrolled to exactly.
+  function layout() {
+    var end = document.getElementById('folio-end');
+    if (end) end.parentNode.removeChild(end);
+    if (!paged) return;
+    var n = Math.max(1, Math.ceil((scroller().scrollWidth - 2) / pageWidth()));
+    end = document.createElement('div');
+    end.id = 'folio-end';
+    end.style.left = (n * pageWidth() - 1) + 'px';
+    document.body.appendChild(end);
+  }
+
+  function fraction() {
+    if (paged) return pageCount() > 1 ? page() / (pageCount() - 1) : 1;
+    return maxScroll() > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll())) : 1;
+  }
+
+  // Offset of the first text on screen, or -1 if there is none (a picture page).
+  function firstVisible() {
+    var w = window.innerWidth, h = window.innerHeight;
+    for (var y = 6; y < h; y += 10) {
+      for (var i = 0; i < 3; i++) {
+        var x = [50, w / 2, w - 60][i];
+        var r = document.caretRangeFromPoint(x, y);
+        if (!r || r.startContainer.nodeType !== 3) continue;
+        var box = lineStart(r.startContainer, r.startOffset);
+        if (box) return box;
+      }
+    }
+    return -1;
+  }
+
+  // The caret can land on text that is off screen when the point is empty; check, then move to the line's start.
+  function lineStart(node, at) {
+    var o = offsetOf(node, at);
+    if (o < 0) return null;
+    var here = rectAt(o);
+    if (!here || here.bottom < 2 || here.top > window.innerHeight || here.right < 0 || here.left > window.innerWidth) return null;
+    var best = o, limit = Math.max(0, o - 300);
+    for (var k = o - 1; k >= limit; k--) {
+      var q = rectAt(k);
+      if (!q) continue;
+      if (q.bottom <= here.top + 2 || q.left < 0 || q.top > here.bottom) break;
+      best = k;
+    }
+    // 0 is a real place, so report it as such.
+    return best === 0 ? 0.0001 : best;
+  }
+
+  function rectAt(offset) {
+    var p = nodeAt(offset);
+    if (!p) return null;
+    var r = document.createRange();
+    var at = Math.min(p.at, Math.max(0, p.node.data.length - 1));
+    r.setStart(p.node, at);
+    r.setEnd(p.node, Math.min(p.node.data.length, at + 1));
+    var list = r.getClientRects();
+    var box = list.length ? list[list.length - 1] : null;
+    return box && (box.width || box.height) ? box : null;
+  }
+
+  function goPage(n) {
+    window.scrollTo(Math.min(pageCount() - 1, Math.max(0, n)) * pageWidth(), 0);
+  }
+
+  function goBox(box, margin) {
+    if (paged) goPage(Math.floor((box.left + window.scrollX + 1) / pageWidth()));
+    else window.scrollTo(0, Math.max(0, box.top + window.scrollY - margin));
+  }
+
+  function goFraction(f) {
+    if (paged) goPage(Math.round((pageCount() - 1) * f));
+    else window.scrollTo(0, Math.round(maxScroll() * f));
+  }
+
+  function goOffset(offset) {
+    // Skip text with no box, such as the line breaks between paragraphs.
+    for (var k = 0; k < 400; k++) {
+      var box = rectAt(offset + k);
+      if (box) { goBox(box, 6); return true; }
+    }
+    return false;
+  }
+
+  function goPlace(p) {
+    if (!(p.offset >= 0 && goOffset(p.offset))) goFraction(p.fraction || 0);
+  }
+
+  function report() {
+    if (!ready) return;
+    var o = firstVisible();
+    place = { offset: o < 0 ? -1 : Math.floor(o), fraction: fraction() };
+    var msg = { type: 'place', offset: place.offset, fraction: place.fraction, page: page(), pages: pageCount() };
+    var key = JSON.stringify(msg);
+    if (key === lastSent) return;
+    lastSent = key;
+    post(msg);
+  }
+
+  function relayout() {
+    var keep = place;
+    ready = false;
+    layout();
+    goPlace(keep);
+    ready = true;
+    place = keep;
+    lastSent = '';
+    var msg = { type: 'place', offset: keep.offset, fraction: fraction(), page: page(), pages: pageCount() };
+    post(msg);
+  }
+
+  function setCSS(css) {
+    var s = document.getElementById('folio-style');
+    if (!s) {
+      s = document.createElement('style');
+      s.id = 'folio-style';
+      (document.head || document.documentElement).appendChild(s);
+    }
+    s.textContent = css;
+  }
+
+  function normalized(s) { return s.replace(/\s+/g, ' ').trim(); }
+
+  window.Folio = {
+    // First call on every chapter. target: {offset, fraction} | {id} | {end: true} | {match, matchFraction}
+    open: function (o) {
+      ready = false;
+      paged = o.paged;
+      ensureViewport();
+      setCSS(o.css);
+      this.setNext(o.next || '');
+      this.setHighlights(o.highlights || []);
+      layout();
+      this.go(o.target || {});
+      return true;
+    },
+
+    go: function (t) {
+      ready = false;
+      if (t.match) this.find(t.match, t.matchFraction || 0);
+      else if (t.id) {
+        var el = document.getElementById(t.id) || document.getElementsByName(t.id)[0];
+        if (el) goBox(el.getClientRects()[0] || el.getBoundingClientRect(), 6); else goFraction(0);
+      } else if (t.end) goFraction(1);
+      else goPlace({ offset: t.offset === undefined || t.offset === null ? -1 : t.offset, fraction: t.fraction || 0 });
+      ready = true;
+      lastSent = '';
+      report();
+      return true;
+    },
+
+    setStyle: function (css, isPaged) {
+      ready = false;
+      paged = isPaged;
+      setCSS(css);
+      relayout();
+      return true;
+    },
+
+    // Turns one screen. Returns false at the start or end of the chapter.
+    turn: function (dir) {
+      if (paged) {
+        var n = page() + dir;
+        if (n < 0 || n >= pageCount()) return false;
+        goPage(n);
+      } else {
+        if (dir > 0 && window.scrollY >= maxScroll() - 2) return false;
+        if (dir < 0 && window.scrollY <= 2) return false;
+        window.scrollBy(0, dir * (window.innerHeight - 40));
+      }
+      report();
+      return true;
+    },
+
+    selection: function () {
+      var sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+      var r = sel.getRangeAt(0);
+      var s = offsetOf(r.startContainer, r.startOffset), e = offsetOf(r.endContainer, r.endOffset);
+      if (s < 0 || e <= s) return null;
+      var raw = text().text.slice(s, e);
+      s += raw.length - raw.replace(/^\s+/, '').length;
+      e -= raw.length - raw.replace(/\s+$/, '').length;
+      if (e <= s) return null;
+      // sel.toString() keeps the breaks between paragraphs.
+      return { start: s, end: e, text: normalized(sel.toString()) };
+    },
+
+    clearSelection: function () { var s = window.getSelection(); if (s) s.removeAllRanges(); return true; },
+
+    // list: [{id, start, end, color, note}]. Replaces every highlight on the page.
+    setHighlights: function (list) {
+      unwrap('mark.folio-hl');
+      for (var i = 0; i < list.length; i++) {
+        wrap(list[i].start, list[i].end, 'folio-hl folio-' + list[i].color, { 'data-id': list[i].id });
+      }
+      return document.querySelectorAll('mark.folio-hl').length;
+    },
+
+    // Goes to the match nearest to a fraction of the chapter's text and marks it for a moment.
+    find: function (match, near) {
+      unwrap('mark.folio-find');
+      var t = text().text;
+      var words = match.trim().split(/\s+/).map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+      if (!words[0]) return false;
+      var re = new RegExp(words.join('\\s*'), 'g'), m, best = null, gap = 2;
+      while ((m = re.exec(t))) {
+        var d = Math.abs(m.index / Math.max(1, t.length) - near);
+        if (d < gap) { gap = d; best = m; }
+        if (re.lastIndex === m.index) re.lastIndex++;
+      }
+      if (!best) { goFraction(near); return false; }
+      wrap(best.index, best.index + best[0].length, 'folio-find', {});
+      var box = rectAt(best.index);
+      if (box) goBox(box, window.innerHeight / 3);
+      setTimeout(function () { unwrap('mark.folio-find'); }, 2500);
+      return true;
+    },
+
+    setNext: function (label) {
+      var old = document.querySelector('.folio-next');
+      if (old) old.parentNode.removeChild(old);
+      if (!label) return;
+      var div = document.createElement('div'), b = document.createElement('button');
+      div.className = 'folio-next';
+      b.textContent = label;
+      div.appendChild(b);
+      document.body.appendChild(div);
+      index = null;
+    }
+  };
+
+  window.addEventListener('scroll', function () {
+    clearTimeout(timer);
+    timer = setTimeout(report, 200);
+  }, { passive: true });
+
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    if (!ready) return;
+    clearTimeout(timer);
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(relayout, 60);
+  });
+
+  // Pictures and fonts that finish loading late can move the text.
+  document.addEventListener('load', function (ev) {
+    if (ready && /^(img|image)$/i.test(ev.target.nodeName || '')) { clearTimeout(resizeTimer); resizeTimer = setTimeout(relayout, 60); }
+  }, true);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { if (ready) relayout(); });
+
+  document.addEventListener('click', function (ev) {
+    for (var t = ev.target; t && t !== document.body && t.nodeType === 1; t = t.parentNode) {
+      if (t.nodeName.toLowerCase() === 'a' && t.getAttribute('href')) return;
+      if (t.classList.contains('folio-next')) { post({ type: 'next' }); return; }
+      if (t.classList.contains('folio-hl')) { post({ type: 'highlight', id: t.getAttribute('data-id') }); return; }
+    }
+    var s = window.getSelection();
+    if (s && !s.isCollapsed) return;
+    post({ type: 'tap', x: ev.clientX / window.innerWidth });
+  });
+
+  document.addEventListener('selectionchange', function () {
+    var s = window.getSelection();
+    post({ type: 'selection', active: !!(s && !s.isCollapsed) });
+  });
+})();

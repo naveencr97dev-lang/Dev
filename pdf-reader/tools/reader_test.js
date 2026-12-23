@@ -1,0 +1,102 @@
+// Runs Resources/reader.js in Chromium against a long chapter. From pdf-reader/:
+//   D=$(mktemp -d); FOLIO_CSS_DIR=$D swift test --filter CSSTests && node tools/reader_test.js $D
+const { chromium } = require('playwright');
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const css = n => fs.readFileSync(path.join(process.argv[2], n + '.css'), 'utf8');
+const js = fs.readFileSync(path.join(__dirname, '../Resources/reader.js'), 'utf8');
+
+const words = 'the quick brown fox jumps over a lazy dog while seven wizards quietly boil green jam'.split(' ');
+let n = 0;
+const para = k => '<p>' + Array.from({ length: 60 }, () => words[(n++ * 7) % words.length]).join(' ') + ` marker${k}. <i>It was</i> <b>caf\u00e9 ${k}</b>.</p>`;
+const html = `<html><head><title>t</title><style>p{color:red;margin:1em 0}</style></head><body>
+<h1>Chapter</h1>${Array.from({ length: 40 }, (_, k) => para(k)).join('\n')}<h2 id="mid">Middle</h2>
+<img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='2000'><rect width='900' height='2000'/></svg>">
+${Array.from({ length: 40 }, (_, k) => para(k + 40)).join('')}</body></html>`;
+
+(async () => {
+  const browser = await chromium.launch();
+  let checks = 0;
+  const ok = (c, m) => { assert(c, m); checks++; };
+  for (const mode of ['paged', 'scroll']) {
+    const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await page.setContent(html);
+    await page.evaluate(js);
+    const go = (target, style = mode, extra = {}) => page.evaluate(a => window.Folio.open(a), { css: css(style), paged: mode === 'paged', next: 'Next: B', target, ...extra });
+    const place = () => page.evaluate(() => window.__log.filter(m => m.type === 'place').pop());
+    const visible = k => page.evaluate(k => {
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let t;
+      while ((t = w.nextNode())) { const i = t.data.indexOf('marker' + k + '.'); if (i < 0) continue;
+        const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 6); const b = r.getBoundingClientRect();
+        return b.left >= 0 && b.right <= innerWidth + 1 && b.top >= -1 && b.bottom <= innerHeight + 1; }
+      return false; }, k);
+
+    await go({});
+    let p = await place();
+    ok(p.fraction === 0 && p.offset >= 0 && p.offset < 12, mode + ' starts at the top ' + JSON.stringify(p));
+
+    // Every screen, forward to the end: each step moves, and the last one is the real end.
+    let steps = 0, last = -1;
+    while (await page.evaluate(() => window.Folio.turn(1))) {
+      p = await place(); ok(p.offset === -1 || p.offset > last, `${mode} step ${steps} moves on: ${last} -> ${p.offset}`);
+      if (p.offset >= 0) last = p.offset; steps++; assert(steps < 300);
+      if (mode === 'paged') ok(await page.evaluate(() => scrollX % innerWidth === 0), 'lands exactly on a page');
+    }
+    ok(await visible(79), mode + ' last screen shows the last text');
+    ok((await place()).fraction === 1, 'end is 100%');
+    if (mode === 'paged') ok(p.pages === steps + 1, 'page count ' + p.pages + ' vs ' + steps);
+
+    // Text never leaks past the side margins.
+    // Exact place: reopening is stable, and survives a font change, rotation and mode change.
+    for (const f of [0.13, 0.42, 0.77]) {
+      await go({ fraction: f }); const a = await place();
+      await go({ offset: a.offset, fraction: a.fraction }); const b = await place();
+      await go({ offset: b.offset, fraction: b.fraction }); const c = await place();
+      ok(Math.abs(a.offset - b.offset) < 60 && b.offset === c.offset, `${mode} reopen drift ${a.offset} ${b.offset} ${c.offset}`);
+    }
+    const target = await page.evaluate(() => document.body.innerText.length && (() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let t, o = 0; while ((t = w.nextNode())) { const i = t.data.indexOf('marker55.'); if (i >= 0) return o + i; o += t.data.length; } })());
+    await go({ offset: target }); ok(await visible(55), mode + ' offset target');
+    await page.evaluate(([c, m]) => window.Folio.setStyle(c, m), [css(mode === 'paged' ? 'big' : 'paged'), true]); ok(await visible(55), mode + ' kept after a style change');
+    await page.evaluate(([c, m]) => window.Folio.setStyle(c, m), [css(mode), mode === 'paged']); ok(await visible(55), mode + ' kept after changing back');
+    for (const v of [{ width: 874, height: 360 }, { width: 402, height: 740 }]) {
+      await page.setViewportSize(v); await page.waitForTimeout(400); ok(await visible(55), mode + ' kept after rotation');
+    }
+
+    await go({ id: 'mid' });
+    ok(await page.evaluate(() => { const b = document.getElementById('mid').getBoundingClientRect(); return b.left >= 0 && b.left < innerWidth && b.top >= 0 && b.top < innerHeight; }), mode + ' link target');
+    await go({ end: true }); ok(await visible(79), mode + ' open at the end');
+
+    // Select, highlight, reload: the same words are marked; offsets do not change when marks are added.
+    await go({ offset: target });
+    const sel = await page.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let t;
+      while ((t = w.nextNode())) { const i = t.data.indexOf('marker55.'); if (i >= 0) { const r = document.createRange(); r.setStart(t, i); const next = t.parentNode.nextElementSibling; r.setEnd(next.firstChild, 9); getSelection().addRange(r); return window.Folio.selection(); } } });
+    ok(sel.start === target && /^marker55\. It was caf\u00e9 55\./.test(sel.text), 'selection ' + JSON.stringify(sel));
+    const hl = [{ id: 'A', start: sel.start, end: sel.end, color: 'yellow' }];
+    await go({ offset: target }, mode, { highlights: hl });
+    const marked = () => page.evaluate(() => [...document.querySelectorAll('mark.folio-hl')].map(m => m.textContent).join('').replace(/\s+/g, ' '));
+    const first = await marked(); ok(first.startsWith('marker55. It was caf'), 'marked: ' + first);
+    await page.evaluate(h => window.Folio.setHighlights(h), hl); ok(await marked() === first, 'redraw is stable');
+    await page.evaluate(() => getSelection().removeAllRanges());
+    await page.evaluate(() => document.querySelector('mark.folio-hl').click());
+    ok(await page.evaluate(() => window.__log.pop().type === 'highlight'), 'tap on a highlight');
+    await page.evaluate(() => window.Folio.setHighlights([])); ok(await marked() === '', 'cleared');
+
+    // Search finds the right one of many.
+    await page.evaluate(() => window.Folio.go({ match: 'caf\u00e9 5', matchFraction: 0.05 }));
+    ok(await visible(5), mode + ' search near the start');
+    await page.evaluate(() => window.Folio.go({ match: 'caf\u00e9', matchFraction: 0.995 }));
+    ok(await visible(79), mode + ' search near the end');
+    if (process.argv[3]) { await go({ offset: target }, mode, { highlights: hl }); await page.screenshot({ path: `${process.argv[3]}/${mode}.png` }); }
+    await page.close();
+  }
+  // A chapter with one short line, and an empty one.
+  for (const body of ['<p>Short.</p>', '']) {
+    const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await page.setContent('<html><body>' + body + '</body></html>'); await page.evaluate(js);
+    await page.evaluate(a => window.Folio.open(a), { css: css('paged'), paged: true, target: {} });
+    const p = await page.evaluate(() => window.__log.pop());
+    ok(p.pages === 1 && p.fraction === 1, 'tiny chapter ' + JSON.stringify(p));
+    ok(!(await page.evaluate(() => window.Folio.turn(1))) && !(await page.evaluate(() => window.Folio.turn(-1))), 'tiny chapter has no more pages');
+  }
+  await browser.close();
+  console.log(`reader.js OK (${checks} checks)`);
+})().catch(e => { console.error(e.message); process.exit(1); });

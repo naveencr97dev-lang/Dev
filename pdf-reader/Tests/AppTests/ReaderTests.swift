@@ -1,0 +1,251 @@
+import PDFKit
+import WebKit
+import XCTest
+@testable import Folio
+
+/// Runs both readers for real, in a window, on the simulator.
+@MainActor
+final class ReaderTests: XCTestCase {
+    private var root: URL!
+    private var library: Library!
+    private var window: UIWindow!
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("test-" + UUID().uuidString)
+        library = Library(root: root)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 740)
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+    }
+
+    override func tearDown() async throws {
+        window.isHidden = true
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func sample(_ name: String) throws -> URL {
+        try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Samples", withExtension: nil)).appendingPathComponent(name)
+    }
+
+    private func wait(_ what: String, _ seconds: Double = 15, _ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() > end { return XCTFail("Timed out: \(what)") }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    private func add(_ name: String) async throws -> Book {
+        library.importFiles([try sample(name)])
+        try await wait("import") { library.jobs.isEmpty }
+        XCTAssertNil(library.notice, library.notice?.text ?? "")
+        return try XCTUnwrap(library.books.last)
+    }
+
+    private func open<R: Reader>(_ reader: R, paged: Bool = false) async throws -> R {
+        library.updateSettings { $0.pagedPDF = paged; $0.pagedEPUB = paged }
+        let view = reader.makeView(), host = window.rootViewController!.view!
+        host.subviews.forEach { $0.removeFromSuperview() }
+        view.frame = host.bounds
+        host.addSubview(view)
+        reader.apply(library.settings, dark: false)
+        try await wait("open") { !reader.isLoading }
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertNil(reader.failure)
+        return reader
+    }
+
+    private func close(_ reader: Reader) {
+        reader.capture()
+        reader.close()
+        library.flush()
+    }
+
+    // MARK: Import
+
+    func testImportReadsDetailsAndSpotsDuplicates() async throws {
+        let pdf = try await add("sample.pdf")
+        XCTAssertEqual(pdf.title, "The Lighthouse Notes")
+        XCTAssertEqual(pdf.author, "Folio Tests")
+        XCTAssertEqual(pdf.sectionCount, 30)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: library.shelf!.coverURL(pdf.id).path))
+        let epub = try await add("sample.epub")
+        XCTAssertEqual(epub.format, .epub)
+        library.importFiles([try sample("sample.pdf")])
+        try await wait("duplicate") { library.jobs.isEmpty }
+        XCTAssertEqual(library.books.count, 2)
+        XCTAssertEqual(library.notice?.title, "Already in your library")
+        // Everything is still there after a restart.
+        XCTAssertEqual(Set(Library(root: root).books.map(\.id)), [pdf.id, epub.id])
+    }
+
+    func testDeletedBookComesBackWithItsNotes() async throws {
+        let b = try await add("sample.pdf")
+        library.update(b.id) { $0.highlights = [Highlight(section: 0, quote: "q", color: .blue)] }
+        library.delete(b.id)
+        XCTAssertTrue(library.books.isEmpty)
+        library.importFiles([try sample("sample.pdf")])
+        try await wait("re-import") { library.jobs.isEmpty }
+        XCTAssertEqual(library.books.first?.highlights.count, 1)
+    }
+
+    // MARK: PDF
+
+    func testPDFReopensAtTheExactPlace() async throws {
+        let b = try await add("sample.pdf")
+        for paged in [false, true] {
+            for place in [Position(section: 7, fraction: paged ? 0 : 0.4), Position(section: 29), Position(section: 0)] {
+                let r = try await open(PDFReader(book: library.book(b.id)!, library: library), paged: paged)
+                r.move(to: place)
+                try await Task.sleep(for: .milliseconds(600))
+                close(r)
+                let saved = library.book(b.id)!.position
+                XCTAssertEqual(saved.section, place.section, "paged \(paged)")
+                XCTAssertEqual(saved.fraction, place.fraction, accuracy: 0.02, "paged \(paged) page \(place.section)")
+                // Open and close again without moving: no drift.
+                let again = try await open(PDFReader(book: library.book(b.id)!, library: library), paged: paged)
+                close(again)
+                XCTAssertEqual(library.book(b.id)!.position.section, saved.section)
+                XCTAssertEqual(library.book(b.id)!.position.fraction, saved.fraction, accuracy: 0.01, "drift, paged \(paged)")
+            }
+        }
+        XCTAssertEqual(Library(root: root).books.first?.position, library.book(b.id)!.position, "saved to disk")
+    }
+
+    func testPDFKeepsPlaceThroughRotationAndTrim() async throws {
+        let b = try await add("sample.pdf")
+        let r = try await open(PDFReader(book: b, library: library))
+        r.move(to: Position(section: 12, fraction: 0.3))
+        try await Task.sleep(for: .milliseconds(600))
+        let view = r.makeView(), wide = r.pdf.scaleFactor
+        view.frame = CGRect(x: 0, y: 0, width: 740, height: 402)
+        try await Task.sleep(for: .milliseconds(800))
+        r.capture()
+        XCTAssertEqual(r.place.section, 12)
+        XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)
+        view.frame = CGRect(x: 0, y: 0, width: 402, height: 740)
+        try await Task.sleep(for: .milliseconds(800))
+
+        library.update(b.id) { $0.trimMargins = true }
+        r.applyTrim()
+        try await wait("trim") { r.pdf.document!.page(at: 3)!.bounds(for: .cropBox).width < 380 }
+        try await Task.sleep(for: .milliseconds(800))
+        r.capture()
+        XCTAssertGreaterThan(r.pdf.scaleFactor, wide * 1.1, "text gets larger")
+        XCTAssertEqual(r.place.section, 12)
+        XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)
+        library.update(b.id) { $0.trimMargins = false }
+        r.applyTrim()
+        try await Task.sleep(for: .milliseconds(800))
+        r.capture()
+        XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)
+        close(r)
+    }
+
+    func testPDFHighlightSearchAndContents() async throws {
+        let b = try await add("sample.pdf")
+        let before = try Data(contentsOf: library.shelf!.fileURL(b))
+        let r = try await open(PDFReader(book: b, library: library))
+        XCTAssertEqual(r.contents().map(\.title), ["Part 1", "Part 2", "Part 3"])
+        XCTAssertEqual(r.contents().map(\.section), [0, 10, 20])
+
+        let hits = await r.search("keeper of page 17")
+        XCTAssertEqual(hits.count, 28)
+        let hit = try XCTUnwrap(hits.last)
+        XCTAssertEqual(hit.section, 16)
+        r.open(hit)
+        try await Task.sleep(for: .milliseconds(600))
+        let found = try XCTUnwrap(r.pdf.highlightedSelections?.first)
+        XCTAssertEqual(found.string?.collapsed, "keeper of page 17")
+
+        let page = r.pdf.document!.page(at: 16)!
+        r.pdf.setCurrentSelection(found, animate: false)
+        try await wait("selection") { r.hasSelection }
+        let made = await r.highlight(.green)
+        XCTAssertEqual(made?.quote, "keeper of page 17")
+        XCTAssertEqual(made?.section, 16)
+        XCTAssertEqual(page.annotations.filter { $0.type == "Highlight" }.count, 1)
+        library.update(b.id) { $0.removeHighlight(made!.id) }
+        r.drawHighlights()
+        XCTAssertEqual(page.annotations.filter { $0.type == "Highlight" }.count, 0)
+        close(r)
+        XCTAssertEqual(try Data(contentsOf: library.shelf!.fileURL(b)), before, "the book file is never changed")
+    }
+
+    // MARK: EPUB
+
+    private func js(_ r: EPUBReader, _ code: String) async throws -> Any? { try await r.web!.evaluateJavaScript(code) }
+
+    func testEPUBReopensAtTheExactPlace() async throws {
+        let b = try await add("sample.epub")
+        for paged in [true, false] {
+            let r = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
+            r.move(to: Position(section: 1, fraction: 0.5))
+            try await wait("chapter 2") { r.place.section == 1 && r.place.offset != nil }
+            try await Task.sleep(for: .milliseconds(900))
+            close(r)
+            let saved = library.book(b.id)!.position
+            XCTAssertEqual(saved.section, 1)
+            XCTAssertGreaterThan(saved.offset ?? 0, 50)
+            let again = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
+            close(again)
+            let second = library.book(b.id)!.position
+            XCTAssertEqual(second.section, 1)
+            XCTAssertEqual(Double(second.offset ?? -1), Double(saved.offset ?? -9), accuracy: 60, "paged \(paged)")
+        }
+    }
+
+    func testEPUBTurnsThroughTheWholeBookAndBack() async throws {
+        let b = try await add("sample.epub")
+        let r = try await open(EPUBReader(book: b, library: library), paged: true)
+        r.move(to: .start)
+        try await Task.sleep(for: .milliseconds(500))
+        for direction in [1, -1] {
+            var stuck = 0
+            for _ in 0..<400 where stuck < 6 {
+                let before = r.place
+                r.turn(direction)
+                try await Task.sleep(for: .milliseconds(120))
+                stuck = r.place == before ? stuck + 1 : 0
+            }
+            if direction == 1 {
+                XCTAssertEqual(r.progress, 1, accuracy: 0.001)
+            } else {
+                XCTAssertEqual(r.place.section, 0)
+                XCTAssertEqual(r.progress, 0, accuracy: 0.001)
+            }
+        }
+        close(r)
+    }
+
+    func testEPUBHighlightAndSearch() async throws {
+        let b = try await add("sample.epub")
+        let r = try await open(EPUBReader(book: b, library: library), paged: true)
+        XCTAssertFalse(r.contents().isEmpty)
+        let hits = await r.search("the")
+        let hit = try XCTUnwrap(hits.last)
+        r.open(hit)
+        try await wait("open hit") { r.place.section == hit.section }
+        try await Task.sleep(for: .milliseconds(500))
+        let marks = try await js(r, "document.querySelectorAll('mark.folio-find').length") as? Int
+        XCTAssertGreaterThan(marks ?? 0, 0)
+
+        _ = try await js(r, "var p = document.querySelector('p'); var s = getSelection(); s.removeAllRanges(); var a = document.createRange(); a.selectNodeContents(p); s.addRange(a); 1")
+        try await wait("selection") { r.hasSelection }
+        let highlighted = await r.highlight(.pink)
+        let made = try XCTUnwrap(highlighted)
+        XCTAssertGreaterThan(made.quote.count, 3)
+        try await Task.sleep(for: .milliseconds(300))
+        let drawn = try await js(r, "[...document.querySelectorAll('mark.folio-hl')].map(m => m.textContent).join('').replace(/\\s+/g, ' ').trim()") as? String
+        XCTAssertEqual(drawn, made.quote)
+        close(r)
+        let again = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: true)
+        again.open(made)
+        try await Task.sleep(for: .milliseconds(1000))
+        let kept = try await js(again, "[...document.querySelectorAll('mark.folio-hl')].map(m => m.textContent).join('').replace(/\\s+/g, ' ').trim()") as? String
+        XCTAssertEqual(kept, made.quote, "still marked after reopening")
+        close(again)
+    }
+}
