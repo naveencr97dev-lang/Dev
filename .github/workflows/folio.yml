@@ -18,8 +18,9 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-latest
-    timeout-minutes: 45
+    # Intel, because the Apple-silicon pool (macos-latest) had no free machines. Either works.
+    runs-on: macos-15-intel
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: pdf-reader
