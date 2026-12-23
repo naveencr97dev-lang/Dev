@@ -130,13 +130,17 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         watchScrolling()
     }
 
-    private func watchScrolling() {
+    private func scrollView() -> UIScrollView? {
         func find(_ v: UIView) -> UIScrollView? {
             if let s = v as? UIScrollView { return s }
             for c in v.subviews { if let s = find(c) { return s } }
             return nil
         }
-        scrollWatch = find(pdf)?.observe(\.contentOffset) { [weak self] _, _ in
+        return find(pdf)
+    }
+
+    private func watchScrolling() {
+        scrollWatch = scrollView()?.observe(\.contentOffset) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.settleSoon() }
         }
     }
@@ -176,7 +180,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         let full = fullBox(page, p.section), shown = page.bounds(for: .cropBox)
         let point = CGPoint(x: p.zoom == nil ? shown.minX : full.minX + full.width * (p.x ?? 0),
                             y: min(shown.maxY, full.maxY - full.height * p.fraction))
-        pdf.go(to: PDFDestination(page: page, at: point))
+        show(page, at: point)
         place = p
         label = pageLabel(p.section)
         touched = false
@@ -192,7 +196,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
                     if away { break }
                     calm += 1
                 } else {
-                    if away || round == 0 { self.pdf.go(to: PDFDestination(page: page, at: point)) }
+                    if away || round == 0 { self.show(page, at: point) }
                     // Some places can't be reached exactly, such as the foot of the last page.
                     calm = away && !self.isAway(from: p) ? 0 : calm + 1
                 }
@@ -201,6 +205,18 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
             self.isPlacing = false
             if self.touched { self.settleSoon() }
         }
+    }
+
+    /// PDFKit can land beside the point, above all when margins are trimmed, so check and correct the scroll.
+    private func show(_ page: PDFPage, at point: CGPoint) {
+        pdf.go(to: PDFDestination(page: page, at: point))
+        guard paged != true, let scroll = scrollView() else { return }
+        pdf.layoutIfNeeded()
+        let off = pdf.convert(point, from: page).y
+        let lowest = -scroll.adjustedContentInset.top
+        let highest = max(lowest, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        let y = min(highest, max(lowest, scroll.contentOffset.y + off))
+        if abs(y - scroll.contentOffset.y) > 1 { scroll.contentOffset.y = y }
     }
 
     private func isAway(from p: Position) -> Bool {

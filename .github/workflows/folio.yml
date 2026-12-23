@@ -18,8 +18,12 @@ concurrency:
 
 jobs:
   test:
-    # Intel, because the Apple-silicon pool (macos-latest) had no free machines. Either works.
-    runs-on: macos-15-intel
+    # Two kinds of Mac: the Intel one is usually free and tests iOS 18; the other tests the newest iOS.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 75
     defaults:
       run:
@@ -44,7 +48,7 @@ jobs:
           cd build && zip -qry Folio-unsigned.ipa Payload && ls -lh Folio-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: Folio-unsigned-ipa
+          name: Folio-unsigned-ipa-${{ matrix.mac }}
           path: pdf-reader/build/Folio-unsigned.ipa
       - name: App and screen tests
         run: |
@@ -62,6 +66,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.mac }}
           path: ${{ runner.temp }}/shots
           retention-days: 7

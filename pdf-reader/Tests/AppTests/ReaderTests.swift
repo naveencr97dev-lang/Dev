@@ -262,15 +262,25 @@ final class ReaderTests: XCTestCase {
         r.move(to: .start)
         try await Task.sleep(for: .milliseconds(500))
         for direction in [1, -1] {
-            var stuck = 0, pages = 0
-            for _ in 0..<400 where stuck < 6 {
-                let before = r.place
+            // Every turn must land on the very next page, or the first or last page of the next chapter.
+            var steps = 0
+            while steps < 400 {
+                let section = r.place.section, page = r.page, pages = r.pages
+                let atEnd = direction == 1 ? section == 3 && page == pages - 1 : section == 0 && page == 0
                 r.turn(direction)
-                try await Task.sleep(for: .milliseconds(120))
-                stuck = r.place == before ? stuck + 1 : 0
-                if stuck == 0 { pages += 1 }
+                if atEnd { break }
+                try await wait("turn \(steps) from \(section):\(page)") { r.place.section != section || r.page != page }
+                if r.place.section == section {
+                    XCTAssertEqual(r.page, page + direction)
+                } else {
+                    XCTAssertEqual(page, direction == 1 ? pages - 1 : 0, "left the chapter early")
+                    XCTAssertEqual(r.place.section, section + direction)
+                    XCTAssertEqual(r.page, direction == 1 ? 0 : r.pages - 1)
+                }
+                steps += 1
             }
-            XCTAssertGreaterThan(pages, 20)
+            XCTAssertGreaterThan(steps, 10)
+            try await Task.sleep(for: .milliseconds(500))
             if direction == 1 {
                 XCTAssertEqual(r.progress, 1, accuracy: 0.001)
             } else {

@@ -32,7 +32,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     private var pending: Target?
     private var css = ""
     private var paged = true
-    private var page = 0, pages = 1
+    private(set) var page = 0, pages = 1
     /// True between asking for a chapter and showing it.
     private var isTurningChapter = false
 
