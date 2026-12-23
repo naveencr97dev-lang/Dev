@@ -127,19 +127,22 @@ final class TourTests: XCTestCase {
         shot("12 settings")
     }
 
-    /// The two screens iOS provides: choosing files and sharing the backup.
-    func testPickerAndBackupFile() {
+    func testFilePickerAppears() {
         launch(library: "files-" + UUID().uuidString, importing: true)
         XCTAssertTrue(book("Lighthouse").waitForExistence(timeout: 30))
         XCTAssertTrue(book("Learn").waitForExistence(timeout: 30))
-        tap(app.buttons["Add books"])
+        // XCTest can't press a toolbar menu directly ("failed to scroll to visible"), so tap where it is.
+        app.buttons["Add books"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         tap(app.buttons["Choose Files"])
         let browse = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Browse' OR label == 'Recents'")).firstMatch
-        XCTAssertTrue(browse.waitForExistence(timeout: 60), "the file picker appears")
+        let appeared = browse.waitForExistence(timeout: 60)
+        if !appeared { shot("13 no file picker") }
+        XCTAssertTrue(appeared, "the file picker appears")
         sleep(2)
         shot("13 file picker")
-        app.terminate()
+    }
 
+    func testBackupFileCanBeSaved() {
         launch(library: "backup-" + UUID().uuidString, importing: true)
         XCTAssertTrue(book("Lighthouse").waitForExistence(timeout: 30))
         tap(app.buttons["Settings"])
