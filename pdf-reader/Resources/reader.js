@@ -320,6 +320,12 @@
       return true;
     },
 
+    // For tests: what the page thinks is going on.
+    state: function () {
+      return JSON.stringify({ x: window.scrollX, y: window.scrollY, size: size, now: screenSize(), paged: paged, page: page(), pages: pageCount(),
+        width: scroller().scrollWidth, place: place, anchor: anchor, left: anchor ? anchor.until - Date.now() : 0 });
+    },
+
     // Whether the text at an offset is on screen.
     shows: function (offset) {
       var b = rectAt(offset);

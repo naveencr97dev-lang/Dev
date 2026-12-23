@@ -236,7 +236,7 @@ final class ReaderTests: XCTestCase {
 
     func testEPUBKeepsPlaceThroughFontAndRotation() async throws {
         let b = try await add("long.epub")
-        for paged in [true, false] {
+        for paged in [true, false, true, true] {
             let r = try await open(EPUBReader(book: library.book(b.id)!, library: library), paged: paged)
             r.move(to: Position(section: 1, fraction: 0.5))
             try await wait("chapter 2") { r.place.section == 1 && r.place.offset != nil }
@@ -252,11 +252,22 @@ final class ReaderTests: XCTestCase {
             library.updateSettings { $0.fontSize = 100 }
             r.apply(library.settings, dark: false)
             try await Task.sleep(for: .milliseconds(900))
-            try await Task.sleep(for: .milliseconds(1000))
+            // A slow machine takes a while to redraw. The text must come back, and then stay.
+            let began = Date()
+            var shown = false
+            while !shown, Date().timeIntervalSince(began) < 10 {
+                try await Task.sleep(for: .milliseconds(100))
+                shown = try await js(r, "Folio.shows(\(start))") as? Bool ?? false
+            }
+            print("Text back after \(Date().timeIntervalSince(began)) s")
+            var state = try await js(r, "Folio.state()") as? String ?? ""
+            XCTAssertTrue(shown, "the same text comes back, paged \(paged), start \(start): \(state)")
+            try await Task.sleep(for: .milliseconds(3500))
+            shown = try await js(r, "Folio.shows(\(start))") as? Bool ?? false
+            state = try await js(r, "Folio.state()") as? String ?? ""
+            XCTAssertTrue(shown, "and stays, paged \(paged), start \(start): \(state)")
             XCTAssertEqual(r.place.section, 1)
-            XCTAssertEqual(r.place.offset, start, "paged \(paged)")
-            let shown = try await js(r, "Folio.shows(\(start))") as? Bool
-            XCTAssertEqual(shown, true, "the same text is on screen, paged \(paged)")
+            XCTAssertEqual(r.place.offset, start, "paged \(paged): \(state)")
             close(r)
         }
     }

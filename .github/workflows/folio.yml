@@ -51,14 +51,16 @@ jobs:
           set -o pipefail
           xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
             -derivedDataPath build/tests -only-testing:FolioTests -resultBundlePath "$RUNNER_TEMP/reader.xcresult" 2>&1 \
-            | grep -E "error:|Test Case|Executed|\*\*|failed"
+            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back"
       - name: Screen tests
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
             -derivedDataPath build/tests -only-testing:FolioUITests -resultBundlePath "$RUNNER_TEMP/screens.xcresult" 2>&1 \
-            | grep -E "error:|Test Case|Executed|\*\*|failed"
+            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back"
       - name: Unsigned IPA
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           xcodebuild archive -project Folio.xcodeproj -scheme Folio -configuration Release \
