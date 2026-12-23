@@ -31,7 +31,7 @@
   function skipped(node) {
     for (var p = node.parentNode; p && p !== document.body; p = p.parentNode) {
       var t = (p.nodeName || '').toLowerCase();
-      if (t === 'script' || t === 'style' || (p.classList && p.classList.contains('folio-next'))) return true;
+      if (t === 'script' || t === 'style' || (p.classList && (p.classList.contains('folio-next') || p.classList.contains('folio-gap')))) return true;
     }
     return false;
   }
@@ -283,6 +283,7 @@
       paged = o.paged;
       ensureViewport();
       setCSS(o.css);
+      if (o.tidy && window.FolioTidy && window.FolioTidy()) index = null;
       this.setNext(o.next || '');
       this.setHighlights(o.highlights || []);
       layout();

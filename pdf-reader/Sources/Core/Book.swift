@@ -106,6 +106,8 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
     /// Bookmarks and highlights that were removed, so merging a backup doesn't bring them back.
     public var removed: Set<UUID>
     public var trimMargins: Bool
+    /// EPUB: join lines and hide page headers in books converted badly from print.
+    public var repairText: Bool
     public var epub: EPUBInfo?
     /// When title, author, collections or finished last changed.
     public var detailsModified: Date
@@ -128,6 +130,7 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
         highlights = []
         removed = []
         trimMargins = false
+        repairText = true
     }
 
     // Fields added in later versions must use decodeIfPresent here, so older files still open.
@@ -151,6 +154,7 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
         highlights = try c.decodeIfPresent([Highlight].self, forKey: .highlights) ?? []
         removed = try c.decodeIfPresent(Set<UUID>.self, forKey: .removed) ?? []
         trimMargins = try c.decodeIfPresent(Bool.self, forKey: .trimMargins) ?? false
+        repairText = try c.decodeIfPresent(Bool.self, forKey: .repairText) ?? true
         epub = try c.decodeIfPresent(EPUBInfo.self, forKey: .epub)
         detailsModified = try c.decodeIfPresent(Date.self, forKey: .detailsModified) ?? added
     }
@@ -205,6 +209,7 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
             out.position = other.position
             out.lastOpened = other.lastOpened
             out.trimMargins = other.trimMargins
+            out.repairText = other.repairText
         }
         out.removed = removed.union(other.removed)
         var marks = Dictionary(highlights.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

@@ -355,6 +355,12 @@ private struct DisplayPanel: View {
                     ForEach(ReaderSettings.Margins.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
                 Toggle("Justify text", isOn: setting(\.justify))
+                Section {
+                    Toggle("Repair broken text", isOn: Binding(get: { reader.book.repairText }, set: { on in
+                        library.update(reader.bookID) { $0.repairText = on }
+                        reader.applyRepair()
+                    }))
+                } footer: { Text("For books converted from print: joins split lines and words, and hides page numbers and headers. Other books look the same. The file isn't changed.") }
             }
         }
         .presentationDetents([.medium, .large])

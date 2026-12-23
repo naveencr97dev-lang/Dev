@@ -55,6 +55,7 @@ class Reader: NSObject, ObservableObject {
     func unlock(_ password: String) {}
     func apply(_ settings: ReaderSettings, dark: Bool) {}
     func applyTrim() {}
+    func applyRepair() {}
     /// Moves without remembering where you were.
     func move(to position: Position) {}
     func turn(_ direction: Int) {}

@@ -43,8 +43,10 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     override func makeView() -> UIView {
         guard web == nil else { return container }
         let config = WKWebViewConfiguration()
-        if let url = Bundle.main.url(forResource: "reader", withExtension: "js"), let js = try? String(contentsOf: url, encoding: .utf8) {
-            config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        for name in ["tidy", "reader"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "js"), let js = try? String(contentsOf: url, encoding: .utf8) {
+                config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            }
         }
         let relay = Relay()
         relay.reader = self
@@ -125,7 +127,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         let next = section + 1 < info.spine.count ? "Next: " + book.sectionName(section + 1) : ""
-        let options: [String: Any] = ["css": css, "paged": paged, "next": next, "highlights": highlightList(),
+        let options: [String: Any] = ["css": css, "paged": paged, "next": next, "highlights": highlightList(), "tidy": book.repairText,
                                       "target": (pending ?? .place(.start)).json]
         pending = nil
         isTurningChapter = false
@@ -214,6 +216,9 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         web?.scrollView.isPagingEnabled = paged
         run("Folio.setStyle(\(json(css)), \(paged))")
     }
+
+    /// Loads the chapter again, at the same place.
+    override func applyRepair() { load(section, .place(place)) }
 
     override func move(to p: Position) { show(p.section, .place(p)) }
 

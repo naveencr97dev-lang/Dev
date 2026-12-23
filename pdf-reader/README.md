@@ -10,6 +10,9 @@ no third-party libraries.
 - **Library:** covers, search, sorting, collections, finished books, and Recently Deleted (30 days).
 - **Read:** pages or scrolling, page colours, contents, go to page, search, bookmarks, page lock, and
   a Back button after every jump. EPUB: font, size, spacing, margins. PDF: trim margins, passwords.
+- **Repair broken text:** EPUBs converted from print often have a paragraph for every line, with page numbers
+  and headers in the text. Folio joins the lines and hides the rest as you read. Sound books aren't touched,
+  and it can be turned off per book.
 - **Mark up:** highlights in five colours with notes, in both formats, and export as text.
 - **Your place** is saved exactly. In EPUBs it stays put when the font or screen size changes.
 
@@ -40,6 +43,7 @@ Application Support/Folio/
 | `Sources/Core/` | Foundation only: book model, storage and backup (`Shelf`), EPUB and ZIP readers, search, styles |
 | `Sources/App/` | `Library` (app state), `Reader` with `PDFReader` and `EPUBReader`, screens in `Views/` |
 | `Resources/reader.js` | Runs inside EPUB chapters: pages, places, highlights |
+| `Resources/tidy.js` | Repairs broken EPUB text on screen, without changing any of it, so places stay exact |
 | `Tests/CoreTests` | Engine tests, run anywhere |
 | `Tests/AppTests` | Both readers on a simulator: exact place, rotation, trimming, highlights |
 | `Tests/UITests` | Uses the app like a reader and takes screenshots |
@@ -51,7 +55,7 @@ The ZIP and EPUB readers started in the Recall app (`study/` on another branch).
 
 ```
 cd pdf-reader && swift test
-D=$(mktemp -d); FOLIO_CSS_DIR=$D swift test --filter CSSTests && node tools/reader_test.js $D
+D=$(mktemp -d); FOLIO_CSS_DIR=$D swift test --filter CSSTests && node tools/reader_test.js $D && node tools/tidy_test.js $D
 ```
 
 Pushing a change here runs the "Folio" workflow on GitHub: all tests on a simulator, plus an unsigned IPA.

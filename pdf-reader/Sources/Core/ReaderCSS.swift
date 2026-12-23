@@ -49,6 +49,9 @@ public enum ReaderCSS {
         a[href], a[href] * { color: \(p.link) !important; }
         img, svg, video, image { max-width: 100% !important; }
         pre, code { white-space: pre-wrap !important; }
+        .folio-gone { display: none !important; }
+        .folio-p { margin: 0 0 0.9em !important; line-height: \(line) !important; }
+        .folio-p > .folio-line { display: inline !important; margin: 0 !important; padding: 0 !important; text-indent: 0 !important; }
         mark.folio-find { background-color: rgba(255, 159, 10, 0.6) !important; }
         .folio-next { margin: 48px 0 8px !important; text-align: center !important; }
         .folio-next button { font: 600 16px -apple-system, system-ui, sans-serif !important; color: \(p.link) !important;
@@ -83,7 +86,7 @@ public enum ReaderCSS {
         if let family {
             css += "body, body :not(pre):not(code):not(kbd):not(samp) { font-family: \(family) !important; }\n"
         }
-        if s.justify { css += "p { text-align: justify !important; }\n" }
+        if s.justify { css += "p, .folio-p { text-align: justify !important; }\n" }
         return css
     }
 }

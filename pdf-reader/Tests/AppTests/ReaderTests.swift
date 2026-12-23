@@ -288,6 +288,40 @@ final class ReaderTests: XCTestCase {
         }
     }
 
+    func testEPUBRepairsBrokenTextAndKeepsThePlace() async throws {
+        let b = try await add("scanned.epub")
+        let r = try await open(EPUBReader(book: b, library: library), paged: true)
+        func count(_ selector: String) async throws -> Int { try await js(r, "document.querySelectorAll('\(selector)').length") as? Int ?? -1 }
+        var joined = try await count(".folio-p"), hidden = try await count("p.folio-gone")
+        XCTAssertGreaterThan(joined, 5)
+        XCTAssertEqual(hidden, 12, "every page header is hidden")
+        let words = try await js(r, "(function () { getSelection().selectAllChildren(document.querySelector('.folio-p')); var s = getSelection().toString(); getSelection().removeAllRanges(); return s; })()") as? String
+        XCTAssertTrue(words?.collapsed.hasPrefix("The keeper lit the lamp before the storm came in, and the old house shook while he sat watching the water with his extraordinary patience") == true, words ?? "")
+
+        // Turning the repair off and on keeps the same words on screen.
+        r.move(to: Position(section: 0, fraction: 0.5))
+        try await wait("middle") { (r.place.offset ?? 0) > 1000 }
+        let offset = try XCTUnwrap(r.place.offset)
+        for on in [false, true] {
+            library.update(b.id) { $0.repairText = on }
+            r.applyRepair()
+            try await Task.sleep(for: .milliseconds(1500))
+            joined = try await count(".folio-p")
+            XCTAssertEqual(joined > 0, on)
+            XCTAssertEqual(r.place.offset, offset)
+            let shown = try await js(r, "Folio.shows(\(offset))") as? Bool
+            XCTAssertEqual(shown, true, "repair \(on)")
+        }
+
+        // A sound chapter is left alone.
+        r.move(to: Position(section: 1))
+        try await wait("chapter 2") { r.place.section == 1 }
+        joined = try await count(".folio-p")
+        hidden = try await count(".folio-gone")
+        XCTAssertEqual(joined + hidden, 0)
+        close(r)
+    }
+
     func testEPUBTurnsThroughTheWholeBookAndBack() async throws {
         let b = try await add("long.epub")
         let r = try await open(EPUBReader(book: b, library: library), paged: true)
