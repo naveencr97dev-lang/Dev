@@ -67,6 +67,13 @@ ${Array.from({ length: 40 }, (_, k) => para(k + 40)).join('')}</body></html>`;
     await page.evaluate(() => { window.dispatchEvent(new Event('touchstart')); window.scrollTo(0, 0); }); await page.waitForTimeout(400);
     ok((await place()).offset < 12, mode + ' follows the reader');
 
+    // The same reset just before a page turn: it still goes one page back, not to the chapter before.
+    await go({ end: true });
+    const end = await page.evaluate(() => [scrollX, scrollY]);
+    ok(await page.evaluate(() => { window.scrollTo(0, 0); return window.Folio.turn(-1); }), mode + ' can turn back after a reset');
+    const back = await page.evaluate(() => [scrollX, scrollY]);
+    ok(mode === 'paged' ? end[0] - back[0] === 402 : end[1] - back[1] === 700, mode + ' one page back ' + end + ' ' + back);
+
     await go({ id: 'mid' });
     ok(await page.evaluate(() => { const b = document.getElementById('mid').getBoundingClientRect(); return b.left >= 0 && b.left < innerWidth && b.top >= 0 && b.top < innerHeight; }), mode + ' link target');
     await go({ end: true }); ok(await visible(79), mode + ' open at the end');

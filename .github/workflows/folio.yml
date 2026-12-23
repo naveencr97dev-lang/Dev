@@ -1,4 +1,4 @@
-# Folio (pdf-reader/): engine tests, an unsigned IPA, then the real app on an iPhone simulator.
+# Folio (pdf-reader/): engine tests, the real app on an iPhone simulator, then an unsigned IPA.
 # One job, because free Macs are sometimes scarce.
 # The IPA and screenshots are attached to the run. Free on a public repository.
 name: Folio
@@ -37,6 +37,27 @@ jobs:
           xcodegen generate
       - name: Engine tests
         run: swift test
+      - name: Build for testing
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | sort -V | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          test -n "$UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          set -o pipefail
+          xcodebuild build-for-testing -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
+            -derivedDataPath build/tests CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: .*pdf-reader|\*\*"
+      - name: Reader tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
+            -derivedDataPath build/tests -only-testing:FolioTests -resultBundlePath "$RUNNER_TEMP/reader.xcresult" 2>&1 \
+            | grep -E "error:|Test Case|Executed|\*\*|failed"
+      - name: Screen tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
+            -derivedDataPath build/tests -only-testing:FolioUITests -resultBundlePath "$RUNNER_TEMP/screens.xcresult" 2>&1 \
+            | grep -E "error:|Test Case|Executed|\*\*|failed"
       - name: Unsigned IPA
         run: |
           set -o pipefail
@@ -50,19 +71,13 @@ jobs:
         with:
           name: Folio-unsigned-ipa-${{ matrix.mac }}
           path: pdf-reader/build/Folio-unsigned.ipa
-      - name: App and screen tests
-        run: |
-          UDID=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | sort -V | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
-          test -n "$UDID"
-          set -o pipefail
-          xcodebuild test -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
-            -resultBundlePath "$RUNNER_TEMP/folio.xcresult" CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | grep -E "error:|warning: .*pdf-reader|Test Case|Executed|\*\*|failed" 
       - name: Export screenshots
         if: always()
         run: |
-          mkdir -p "$RUNNER_TEMP/shots"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/folio.xcresult" --output-path "$RUNNER_TEMP/shots" || true
+          for part in reader screens; do
+            mkdir -p "$RUNNER_TEMP/shots/$part"
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$part.xcresult" --output-path "$RUNNER_TEMP/shots/$part" || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

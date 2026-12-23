@@ -121,7 +121,19 @@
   function screenSize() { return window.innerWidth + 'x' + window.innerHeight; }
 
   function hold(offset) {
-    anchor = { x: window.scrollX, y: window.scrollY, offset: offset, until: Date.now() + 3000 };
+    anchor = { x: window.scrollX, y: window.scrollY, offset: offset, until: Date.now() + 3000, tries: 0 };
+    // A reset doesn't always send a scroll event, so look again a few times.
+    [100, 400, 1000, 2000].forEach(function (ms) { setTimeout(report, ms); });
+  }
+
+  // Puts the page back if something other than the reader moved it. Returns whether it did.
+  function putBack() {
+    if (!anchor || Date.now() >= anchor.until || anchor.tries > 30) return false;
+    if (Math.abs(window.scrollX - anchor.x) + Math.abs(window.scrollY - anchor.y) <= 2) return false;
+    anchor.tries++;
+    anchor.until = Math.max(anchor.until, Date.now() + 1000);
+    window.scrollTo(anchor.x, anchor.y);
+    return true;
   }
 
   // Pads the last page to a full screen, so it can be scrolled to exactly.
@@ -216,10 +228,8 @@
   function report() {
     if (!ready) return;
     if (size !== screenSize()) { relayout(); return; }
-    if (anchor && Math.abs(window.scrollX - anchor.x) + Math.abs(window.scrollY - anchor.y) > 2) {
-      if (Date.now() < anchor.until) { window.scrollTo(anchor.x, anchor.y); return; }
-      anchor = null;
-    }
+    if (putBack()) return;
+    if (anchor && Math.abs(window.scrollX - anchor.x) + Math.abs(window.scrollY - anchor.y) > 2) anchor = null;
     // Until the reader moves, keep the exact place asked for, so reopening never drifts.
     var o = anchor && anchor.offset >= 0 ? anchor.offset : firstVisible();
     place = { offset: o < 0 ? -1 : Math.floor(o), fraction: fraction() };
@@ -294,7 +304,8 @@
 
     // Turns one screen. Returns false at the start or end of the chapter.
     turn: function (dir) {
-      anchor = null;
+      if (size !== screenSize()) relayout();
+      putBack();
       if (paged) {
         var n = page() + dir;
         if (n < 0 || n >= pageCount()) return false;
@@ -304,6 +315,7 @@
         if (dir < 0 && window.scrollY <= 2) return false;
         window.scrollBy(0, dir * (window.innerHeight - 40));
       }
+      hold(-1);
       report();
       return true;
     },
@@ -374,7 +386,7 @@
 
   window.addEventListener('scroll', function () {
     clearTimeout(timer);
-    timer = setTimeout(report, 200);
+    timer = setTimeout(report, anchor && Date.now() < anchor.until ? 50 : 200);
   }, { passive: true });
 
   // From here on, movement is the reader's own.
