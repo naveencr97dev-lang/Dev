@@ -39,7 +39,9 @@ final class ReaderTests: XCTestCase {
 
     private func add(_ name: String) async throws -> Book {
         library.importFiles([try sample(name)])
-        try await wait("import") { library.jobs.isEmpty }
+        let began = Date()
+        try await wait("import", 60) { library.jobs.isEmpty }
+        print("Import took \(Date().timeIntervalSince(began)) s: \(name)")
         XCTAssertNil(library.notice, library.notice?.text ?? "")
         return try XCTUnwrap(library.books.last)
     }

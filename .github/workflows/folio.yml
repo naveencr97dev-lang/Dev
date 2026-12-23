@@ -42,23 +42,24 @@ jobs:
           UDID=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | sort -V | tail -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
           test -n "$UDID"
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID" || true
           set -o pipefail
           xcodebuild build-for-testing -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
             -derivedDataPath build/tests CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|warning: .*pdf-reader|\*\*"
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$UDID" -b
       - name: Reader tests
         run: |
           set -o pipefail
           xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
             -derivedDataPath build/tests -only-testing:FolioTests -resultBundlePath "$RUNNER_TEMP/reader.xcresult" 2>&1 \
-            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back"
+            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back|Import took"
       - name: Screen tests
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
             -derivedDataPath build/tests -only-testing:FolioUITests -resultBundlePath "$RUNNER_TEMP/screens.xcresult" 2>&1 \
-            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back"
+            | grep -E "error:|Test Case|Executed|\*\*|failed|Text back|Import took"
       - name: Unsigned IPA
         if: ${{ !cancelled() }}
         run: |
@@ -70,6 +71,7 @@ jobs:
           cp -R build/Folio.xcarchive/Products/Applications/Folio.app build/Payload/
           cd build && zip -qry Folio-unsigned.ipa Payload && ls -lh Folio-unsigned.ipa
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: Folio-unsigned-ipa-${{ matrix.mac }}
           path: pdf-reader/build/Folio-unsigned.ipa
