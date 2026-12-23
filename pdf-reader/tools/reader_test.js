@@ -125,6 +125,30 @@ ${Array.from({ length: 40 }, (_, k) => para(k + 40)).join('')}</body></html>`;
       await page.close();
     }
   }
+  // Told the size to expect, nothing is reported before the page has it, and a turn right after is one page.
+  {
+    const page = await browser.newPage({ viewport: { width: 980, height: 1700 } });
+    await page.setContent(html); await page.evaluate(js);
+    const log = () => page.evaluate(() => (window.__log || []).filter(m => m.type === 'place' || m.type === 'opened'));
+    await page.evaluate(a => window.Folio.open(a), { css: css('paged'), paged: true, target: {}, load: 7, width: 402, height: 740 });
+    ok(await page.evaluate(() => window.Folio.turn(-1)), 'a turn while opening does not leave the chapter');
+    await page.evaluate(() => window.Folio.go({ end: true }));
+    await page.waitForTimeout(300);
+    ok((await log()).length === 0, 'silent at the wrong size');
+    await page.setViewportSize({ width: 402, height: 740 }); await page.waitForTimeout(500);
+    const l = await log(), first = l[1];
+    ok(l[0].type === 'opened' && l[0].load === 7, 'opened comes first');
+    ok(first.pages > 10 && first.page === first.pages - 1 && l.every(m => m.type === 'opened' || m.pages === first.pages), 'the first report is final: ' + JSON.stringify(l));
+    ok(await page.evaluate(() => window.Folio.turn(-1)) && (await log()).pop().page === first.page - 1, 'turns back one page');
+    await page.close();
+    // A size that never comes doesn't leave the chapter blank.
+    const odd = await browser.newPage({ viewport: { width: 402, height: 740 } });
+    await odd.setContent(html); await odd.evaluate(js);
+    await odd.evaluate(a => window.Folio.open(a), { css: css('paged'), paged: true, target: {}, width: 500, height: 740 });
+    await odd.waitForTimeout(2300);
+    ok(await odd.evaluate(() => window.__log.some(m => m.type === 'opened') && window.__log.some(m => m.type === 'place')), 'opens anyway after two seconds');
+    await odd.close();
+  }
   // A chapter with one short line, and an empty one.
   for (const body of ['<p>Short.</p>', '']) {
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });

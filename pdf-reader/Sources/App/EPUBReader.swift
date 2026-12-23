@@ -35,6 +35,10 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     private(set) var page = 0, pages = 1
     /// True between asking for a chapter and showing it.
     private var isTurningChapter = false
+    /// Counts chapter loads, so a late message from the chapter before isn't taken for this one.
+    private var loads = 0
+    /// The styles and highlights the chapter was opened with.
+    private var openedWith = (css: "", paged: true, highlights: "")
 
     private var info: EPUBInfo { book.epub ?? EPUBInfo(spine: [], spineSizes: [], toc: [], coverPath: nil) }
 
@@ -115,6 +119,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     private func load(_ chapter: Int, _ target: Target) {
         guard let root, let web, info.spine.indices.contains(chapter) else { return }
         section = chapter
+        loads += 1
         pending = target
         isTurningChapter = true
         web.alpha = 0
@@ -127,18 +132,32 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         let next = section + 1 < info.spine.count ? "Next: " + book.sectionName(section + 1) : ""
-        let options: [String: Any] = ["css": css, "paged": paged, "next": next, "highlights": highlightList(), "tidy": book.repairText,
+        let highlights = highlightList()
+        let options: [String: Any] = ["css": css, "paged": paged, "next": next, "highlights": highlights, "tidy": book.repairText,
+                                      "load": loads, "width": webView.bounds.width, "height": webView.bounds.height,
                                       "target": (pending ?? .place(.start)).json]
         pending = nil
-        isTurningChapter = false
+        openedWith = (css, paged, json(highlights))
         webView.scrollView.isPagingEnabled = paged
         webView.evaluateJavaScript("Folio.open(\(json(options)))") { [weak self] _, error in
             MainActor.assumeIsolated {
-                self?.isLoading = false
-                self?.web?.alpha = 1
-                if let error { self?.failure = "This chapter can't be shown: \(error.localizedDescription)" }
+                if let error { self?.failed(error) }
             }
         }
+    }
+
+    /// The chapter is laid out for the screen and at the right place.
+    private func opened() {
+        isTurningChapter = false
+        isLoading = false
+        web?.alpha = 1
+        // Changed while the chapter was opening.
+        if openedWith.css != css || openedWith.paged != paged {
+            web?.scrollView.isPagingEnabled = paged
+            run("Folio.setStyle(\(json(css)), \(paged))")
+        }
+        let highlights = json(highlightList())
+        if openedWith.highlights != highlights { run("Folio.setHighlights(\(highlights))") }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
@@ -177,6 +196,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     private func receive(_ m: [String: Any]) {
         func number(_ key: String) -> Double { (m[key] as? NSNumber)?.doubleValue ?? 0 }
         switch m["type"] as? String {
+        case "opened": if Int(number("load")) == loads { opened() }
         case "place":
             guard !isTurningChapter else { return }
             page = Int(number("page"))
@@ -289,7 +309,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     private func run(_ js: String) { web?.evaluateJavaScript(js, completionHandler: nil) }
 
     private func json(_ value: Any) -> String {
-        guard let d = try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed) else { return "null" }
+        guard let d = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys]) else { return "null" }
         return String(decoding: d, as: UTF8.self)
     }
 }

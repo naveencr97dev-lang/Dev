@@ -337,7 +337,11 @@ final class ReaderTests: XCTestCase {
                 if atEnd { break }
                 try await wait("turn \(steps) from \(section):\(page)") { r.place.section != section || r.page != page }
                 if r.place.section == section {
-                    XCTAssertEqual(r.page, page + direction)
+                    if r.page != page + direction {
+                        let state = try await js(r, "Folio.state()") as? String ?? ""
+                        print("Wrong turn from \(section):\(page) of \(pages): \(state)")
+                    }
+                    XCTAssertEqual(r.page, page + direction, "chapter \(section), \(pages) pages before, \(r.pages) after")
                 } else {
                     XCTAssertEqual(page, direction == 1 ? pages - 1 : 0, "left the chapter early")
                     XCTAssertEqual(r.place.section, section + direction)

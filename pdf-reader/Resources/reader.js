@@ -8,6 +8,8 @@
   // Where we last put the page, and the screen size it was laid out for. The web view can reset the scroll
   // while it is still settling, and that must not be taken for the reader moving.
   var anchor = null, size = '';
+  // While a chapter waits for the screen to reach its real size: where to go once it has.
+  var waiting = null;
 
   function post(msg) {
     try { window.webkit.messageHandlers.folio.postMessage(msg); } catch (e) { (window.__log = window.__log || []).push(msg); }
@@ -278,6 +280,8 @@
 
   window.Folio = {
     // First call on every chapter. target: {offset, fraction} | {id} | {end: true} | {match, matchFraction}
+    // width, height: the size the page is about to have. A new page can start out at another size, with
+    // other page numbers, so nothing is shown or reported before it fits. Posts 'opened' when it is ready.
     open: function (o) {
       ready = false;
       paged = o.paged;
@@ -286,12 +290,22 @@
       if (o.tidy && window.FolioTidy && window.FolioTidy()) index = null;
       this.setNext(o.next || '');
       this.setHighlights(o.highlights || []);
-      layout();
-      this.go(o.target || {});
+      waiting = { target: o.target || {} };
+      var self = this, began = Date.now();
+      (function check() {
+        var fits = !o.width || (Math.abs(window.innerWidth - o.width) <= 1 && Math.abs(window.innerHeight - o.height) <= 1);
+        if (!fits && Date.now() - began < 2000) { setTimeout(check, 16); return; }
+        var target = waiting.target;
+        waiting = null;
+        layout();
+        post({ type: 'opened', load: o.load });
+        self.go(target);
+      })();
       return true;
     },
 
     go: function (t) {
+      if (waiting) { waiting.target = t; return true; }
       ready = false;
       if (t.match) {
         // A search result keeps its own spot in the text from here on.
@@ -313,12 +327,14 @@
       ready = false;
       paged = isPaged;
       setCSS(css);
+      if (waiting) return true;
       relayout();
       return true;
     },
 
     // Turns one screen. Returns false at the start or end of the chapter.
     turn: function (dir) {
+      if (waiting) return true;
       if (size !== screenSize()) relayout();
       putBack();
       if (paged) {
