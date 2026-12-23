@@ -132,6 +132,8 @@ final class SizedView: UIView {
     var onResize: (() -> Void)?
     var onTouch: (() -> Void)?
     private var last = CGSize.zero
+    /// False from a size change until the contents have been laid out for it.
+    var isLaidOut: Bool { bounds.size == last }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if event?.type == .touches { onTouch?() }

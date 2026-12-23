@@ -63,23 +63,6 @@ final class ReaderTests: XCTestCase {
         r.capture()
     }
 
-    /// Everything about where a PDF is, and a picture of it, for when a test fails.
-    private func describe(_ r: PDFReader, _ name: String, _ wanted: Position) {
-        let pdf = r.pdf, page = pdf.document!.page(at: wanted.section)!
-        func find(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(find).first }
-        let scroll = find(pdf)!, crop = page.bounds(for: .cropBox), media = page.bounds(for: .mediaBox)
-        let point = CGPoint(x: crop.minX, y: media.maxY - media.height * wanted.fraction)
-        let there = pdf.convert(point, from: page)
-        print("error: PLACE \(name): place \(r.place.section)/\(r.place.fraction) crop \(crop) media \(media) scale \(pdf.scaleFactor) fit \(pdf.scaleFactorForSizeToFit)",
-              "point \(point) from-page \(there) and-back \(pdf.convert(there, to: page)) corner \(pdf.convert(CGPoint(x: 1, y: 1), to: page))",
-              "page-in-view \(pdf.convert(crop, from: page)) offset \(scroll.contentOffset) size \(scroll.contentSize) inset \(scroll.adjustedContentInset) zoom \(scroll.zoomScale)")
-        let image = UIGraphicsImageRenderer(bounds: pdf.bounds).image { _ in pdf.drawHierarchy(in: pdf.bounds, afterScreenUpdates: true) }
-        let a = XCTAttachment(image: image)
-        a.name = "place " + name
-        a.lifetime = .keepAlways
-        add(a)
-    }
-
     private func close(_ reader: Reader) {
         reader.capture()
         reader.close()
@@ -150,17 +133,18 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(r.place.section, 12)
         XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)
         view.frame = CGRect(x: 0, y: 0, width: 402, height: 740)
+        r.capture()   // Saving in the middle of a rotation must not record the wrong place.
+        XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03, "saved mid-rotation")
+        try await Task.sleep(for: .milliseconds(300))
         try await settle(r)
-        describe(r, "before trimming", Position(section: 12, fraction: 0.3))
+        XCTAssertEqual(r.place.section, 12)
+        XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03, "rotated back")
 
         library.update(b.id) { $0.trimMargins = true }
         r.applyTrim()
         try await wait("trim") { r.pdf.document!.page(at: 3)!.bounds(for: .cropBox).width < 380 }
         try await Task.sleep(for: .milliseconds(300))
         try await settle(r)
-        describe(r, "trimmed", Position(section: 12, fraction: 0.3))
-        try await Task.sleep(for: .milliseconds(1500))
-        describe(r, "trimmed later", Position(section: 12, fraction: 0.3))
         XCTAssertGreaterThan(r.pdf.scaleFactor, wide * 1.1, "text gets larger")
         XCTAssertEqual(r.place.section, 12)
         XCTAssertEqual(r.place.fraction, 0.3, accuracy: 0.03)

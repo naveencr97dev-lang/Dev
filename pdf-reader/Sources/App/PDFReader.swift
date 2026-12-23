@@ -207,7 +207,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         }
     }
 
-    /// PDFKit can land beside the point, above all when margins are trimmed, so check and correct the scroll.
+    /// Goes to a point, then makes sure it really is at the top of the screen.
     private func show(_ page: PDFPage, at point: CGPoint) {
         pdf.go(to: PDFDestination(page: page, at: point))
         guard paged != true, let scroll = scrollView() else { return }
@@ -239,7 +239,8 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
     }
 
     override func capture() {
-        guard isReady, !isPlacing, let document, let p = currentPlace() else { return }
+        // Just after a rotation the page is still laid out for the old size, and the place would be wrong.
+        guard isReady, !isPlacing, container.isLaidOut, let document, let p = currentPlace() else { return }
         let shown = pdf.currentPage.map { document.index(for: $0) } ?? p.section
         moved(to: p, label: pageLabel(shown))
     }
