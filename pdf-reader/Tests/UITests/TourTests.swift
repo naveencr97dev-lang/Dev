@@ -125,14 +125,30 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Settings"])
         sleep(1)
         shot("12 settings")
-        tap(app.buttons["Save a Backup File"])
-        sleep(4)
-        shot("13 backup file")
-        app.terminate()
-        launch(library: library, importing: false)
+    }
+
+    /// The two screens iOS provides: choosing files and sharing the backup.
+    func testPickerAndBackupFile() {
+        launch(library: "files-" + UUID().uuidString, importing: true)
+        XCTAssertTrue(book("Lighthouse").waitForExistence(timeout: 30))
+        XCTAssertTrue(book("Learn").waitForExistence(timeout: 30))
         tap(app.buttons["Add books"])
         tap(app.buttons["Choose Files"])
-        sleep(4)
-        shot("14 file picker")
+        let browse = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Browse' OR label == 'Recents'")).firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: 60), "the file picker appears")
+        sleep(2)
+        shot("13 file picker")
+        app.terminate()
+
+        launch(library: "backup-" + UUID().uuidString, importing: true)
+        XCTAssertTrue(book("Lighthouse").waitForExistence(timeout: 30))
+        tap(app.buttons["Settings"])
+        tap(app.buttons["Save a Backup File"])
+        let save = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
+        let began = Date()
+        let appeared = save.waitForExistence(timeout: 90)
+        print("Share screen after \(Date().timeIntervalSince(began)) s")
+        shot("14 backup file")
+        XCTAssertTrue(appeared, "the share screen offers Save to Files")
     }
 }

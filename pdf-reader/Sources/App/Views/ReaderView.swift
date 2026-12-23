@@ -181,7 +181,6 @@ private struct ContentsPanel: View {
     @State private var tab = Tab.contents
     @State private var items: [ContentsItem] = []
     @State private var pageText = ""
-    @State private var sharing = false
 
     private func go(_ action: @escaping () -> Void) {
         reader.jump(action)
@@ -252,11 +251,10 @@ private struct ContentsPanel: View {
                 }
                 ToolbarItem(placement: .bottomBar) {
                     if tab == .highlights, !book.highlights.isEmpty {
-                        Button { sharing = true } label: { Label("Export Highlights", systemImage: "square.and.arrow.up") }.labelStyle(.titleAndIcon)
+                        Button { ShareSheet.show([book.notebookMarkdown()]) } label: { Label("Export Highlights", systemImage: "square.and.arrow.up") }.labelStyle(.titleAndIcon)
                     }
                 }
             }
-            .sheet(isPresented: $sharing) { ShareSheet(items: [book.notebookMarkdown()]) }
         }
         .onAppear { items = reader.contents() }
     }

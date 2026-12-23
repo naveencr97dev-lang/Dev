@@ -289,7 +289,6 @@ struct SettingsView: View {
     @State private var picking = Picking.backup
     @State private var showPicker = false
     @State private var showFilePicker = false
-    @State private var backupFile: URL?
     @State private var trash: [Book] = []
 
     var body: some View {
@@ -299,7 +298,7 @@ struct SettingsView: View {
                     if library.isBackingUp {
                         HStack { Text("Working…"); Spacer(); ProgressView() }
                     } else {
-                        Button("Save a Backup File") { Task { backupFile = await library.makeBackupFile() } }.disabled(library.books.isEmpty)
+                        Button("Save a Backup File", action: saveBackup).disabled(library.books.isEmpty)
                         Button("Restore from a Backup File") { showFilePicker = true }
                     }
                     if let date = library.lastBackup {
@@ -355,9 +354,13 @@ struct SettingsView: View {
                 }
                 .ignoresSafeArea()
             }
-            .sheet(isPresented: Binding(get: { backupFile != nil }, set: { if !$0 { backupFile = nil } })) {
-                if let backupFile { ShareSheet(items: [backupFile]) { if $0 { library.backupFileSaved() } } }
-            }
+        }
+    }
+
+    private func saveBackup() {
+        Task {
+            guard let file = await library.makeBackupFile() else { return }
+            ShareSheet.show([file]) { saved in if saved { library.backupFileSaved() } }
         }
     }
 

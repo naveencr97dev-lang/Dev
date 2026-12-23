@@ -54,16 +54,22 @@ struct CoverView: View {
     }
 }
 
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    var onDone: (Bool) -> Void = { _ in }
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
+/// Shows iOS's share screen straight from the front screen. Inside a SwiftUI sheet it can stay blank.
+@MainActor
+enum ShareSheet {
+    static func show(_ items: [Any], onDone: @escaping (Bool) -> Void = { _ in }) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.keyWindow
+        guard var front = window?.rootViewController else { return }
+        while let next = front.presentedViewController, !next.isBeingDismissed { front = next }
         let c = UIActivityViewController(activityItems: items, applicationActivities: nil)
         c.completionWithItemsHandler = { _, completed, _, _ in onDone(completed) }
-        return c
+        // iPad shows it as a bubble, which needs somewhere to point.
+        c.popoverPresentationController?.sourceView = front.view
+        c.popoverPresentationController?.sourceRect = CGRect(x: front.view.bounds.midX, y: front.view.bounds.midY, width: 1, height: 1)
+        c.popoverPresentationController?.permittedArrowDirections = []
+        front.present(c, animated: true)
     }
-    func updateUIViewController(_ c: UIActivityViewController, context: Context) {}
 }
 
 /// Picks files as copies. SwiftUI's own importer opens files in place, which iOS refuses to apps signed
