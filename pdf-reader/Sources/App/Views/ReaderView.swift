@@ -450,7 +450,7 @@ private struct DisplayCard: View {
                 row("Margins") {
                     option("rectangle.portrait.inset.filled", "Narrow margins", s.margins == .narrow) { set(\.margins, .narrow) }
                     option("rectangle.portrait", "Normal margins", s.margins == .normal) { set(\.margins, .normal) }
-                    option("rectangle.compress.vertical", "Wide margins", s.margins == .wide) { set(\.margins, .wide) }
+                    option("rectangle.portrait.arrowtriangle.2.inward", "Wide margins", s.margins == .wide) { set(\.margins, .wide) }
                 }
             }
             row("Scroll direction") {

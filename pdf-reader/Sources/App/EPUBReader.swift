@@ -141,7 +141,7 @@ class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegate {
 
     // MARK: Chapters
 
-    private func load(_ chapter: Int, _ target: Target) {
+    private func load(_ chapter: Int, _ target: Target, attempt: Int = 1) {
         guard let root, let web, info.spine.indices.contains(chapter) else { return }
         section = chapter
         loads += 1
@@ -149,8 +149,18 @@ class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegate {
         isTurningChapter = true
         web.alpha = 0
         let page = root.appendingPathComponent(info.spine[chapter]), number = loads
-        if isPrepared(chapter) {
+        // The web view can fail to answer when the phone is very busy. Try again rather than wait forever.
+        func start() {
             web.loadFileURL(page, allowingReadAccessTo: root)
+            guard attempt < 4 else { return }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(8 * attempt))
+                guard let self, number == self.loads, self.isTurningChapter, self.failure == nil else { return }
+                self.load(chapter, target, attempt: attempt + 1)
+            }
+        }
+        if isPrepared(chapter) {
+            start()
             return
         }
         web.stopLoading()
@@ -161,7 +171,7 @@ class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegate {
                 return
             }
             // Another chapter may have been asked for meanwhile.
-            if number == loads { web.loadFileURL(page, allowingReadAccessTo: root) }
+            if number == loads { start() }
         }
     }
 

@@ -83,21 +83,11 @@ actor PrintText {
         var lines: [PrintedLine] = []
         if page.rotation % 360 == 0 {
             let ns = text as NSString
-            var at = 0
-            while at < ns.length {
-                var next = 0, end = 0
-                ns.getLineStart(nil, end: &next, contentsEnd: &end, for: NSRange(location: at, length: 0))
-                defer { at = max(next, at + 1) }
-                var from = at
-                func blank(_ i: Int) -> Bool { UnicodeScalar(ns.character(at: i)).map { CharacterSet.whitespacesAndNewlines.contains($0) } ?? false }
-                while from < end, blank(from) { from += 1 }
-                while end > from, blank(end - 1) { end -= 1 }
-                guard from < end else { continue }
-                let r = NSRange(location: from, length: end - from)
+            func add(_ r: NSRange) {
                 let b = page.selection(for: r)?.bounds(for: page) ?? .null
                 let known = !b.isNull && !b.isEmpty && b.width.isFinite && b.height.isFinite
                 let last = lines.last
-                var line = PrintedLine(text: ns.substring(with: r), start: from,
+                var line = PrintedLine(text: ns.substring(with: r), start: r.location,
                                        x: known ? b.minX - box.minX : last?.x ?? 0, y: known ? box.maxY - b.maxY : (last.map { $0.y + $0.height * 1.2 } ?? 0),
                                        width: known ? b.width : last?.width ?? box.width / 2, height: known ? b.height : last?.height ?? 12, size: 0)
                 var sizes: [Double: Int] = [:]
@@ -108,13 +98,33 @@ actor PrintText {
                         let traits = font.fontDescriptor.symbolicTraits, name = font.fontName.lowercased()
                         let bold = traits.contains(.traitBold) || name.contains("bold") || name.contains("black") || name.contains("heavy")
                         let italic = traits.contains(.traitItalic) || name.contains("italic") || name.contains("oblique")
-                        if bold || italic { line.styles.append(.init(start: part.location - from, length: part.length, bold: bold, italic: italic)) }
+                        if bold || italic { line.styles.append(.init(start: part.location - r.location, length: part.length, bold: bold, italic: italic)) }
                     }
                 }
                 line.size = sizes.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key ?? 0
                 // Some files scale their text, so the font's own size says nothing.
                 if line.size < line.height * 0.4 || line.size > line.height * 2 { line.size = (line.height * 0.85 * 2).rounded() / 2 }
                 lines.append(line)
+            }
+            var at = 0
+            while at < ns.length {
+                var next = 0, end = 0
+                ns.getLineStart(nil, end: &next, contentsEnd: &end, for: NSRange(location: at, length: 0))
+                defer { at = max(next, at + 1) }
+                var from = at
+                func blank(_ i: Int) -> Bool { UnicodeScalar(ns.character(at: i)).map { CharacterSet.whitespacesAndNewlines.contains($0) } ?? false }
+                while from < end, blank(from) { from += 1 }
+                while end > from, blank(end - 1) { end -= 1 }
+                guard from < end else { continue }
+                // A large first letter is a piece of its own, so the words beside it can be put in order.
+                var rest = from
+                if let styled, styled.length == ns.length, let big = styled.attribute(.font, at: from, effectiveRange: nil) as? UIFont {
+                    var after = from + 1
+                    while after < end, blank(after) { after += 1 }
+                    if after < end, let next = styled.attribute(.font, at: after, effectiveRange: nil) as? UIFont, big.pointSize > next.pointSize * 1.5 { rest = after }
+                }
+                if rest > from { add(NSRange(location: from, length: 1)) }
+                add(NSRange(location: rest, length: end - rest))
             }
         }
         var pictures: [PrintedPicture] = []

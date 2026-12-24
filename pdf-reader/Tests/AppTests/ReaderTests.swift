@@ -426,9 +426,11 @@ final class ReaderTests: XCTestCase {
         let wrong = b.filter { !a.contains($0) }, extra = a.filter { !b.contains($0) }
         print("Wrong turn check: \(wrong.count) of \(b.count) paragraphs differ")
         if !wrong.isEmpty {
+            for w in wrong { print("Text wanted: \(w.prefix(150))") }
+            for e in extra { print("Text got: \(e.prefix(150))") }
             // What PDFKit made of the pages, to see why.
             let doc = PDFDocument(url: library.shelf!.fileURL(book))!
-            for n in [0, 1, 20, 21, 22] {
+            for n in [24] {
                 if let p = doc.page(at: n) {
                     let read = await source.read(p, n)
                     for l in read.lines.prefix(9) { print("LINE \(n) x\(l.x) y\(l.y) w\(l.width) h\(l.height) s\(l.size) \(l.text.prefix(40))") }
@@ -482,7 +484,7 @@ final class ReaderTests: XCTestCase {
     func testPDFTextHighlightsShowInBothViews() async throws {
         let (book, r) = try await openText()
         // Nothing is highlighted until the reader does it, even where the file has marks from another app.
-        r.move(to: Position(section: 11))
+        r.move(to: Position(section: 13))
         try await wait("chapter 2") { r.chapter == "Chapter 2" }
         XCTAssertTrue(r.book.highlights.isEmpty)
         let web = try XCTUnwrap(r.web)

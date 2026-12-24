@@ -30,6 +30,9 @@ final class TourTests: XCTestCase {
         e.tap()
     }
 
+    /// Beside the card, where the page shows.
+    private func closeCard() { app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.78)).tap(); usleep(600_000) }
+
     private func middle(_ x: Double = 0.5) { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap() }
 
     func testReadBothBooks() {
@@ -59,7 +62,7 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Add bookmark"])
         tap(app.buttons["More"])
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
-        tap(app.buttons["Close"])
+        closeCard()
         tap(app.buttons["Display"])
         tap(app.switches["Trim margins"].switches.firstMatch)
         sleep(2)
@@ -69,7 +72,7 @@ final class TourTests: XCTestCase {
             sleep(1)
             if colour != "Automatic" { shot("04 pdf \(colour)") }
         }
-        tap(app.buttons["Close"])
+        closeCard()
         tap(app.buttons["More"])
         tap(app.buttons["Lock page"])
         app.swipeUp()
@@ -115,7 +118,7 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Display"])
         sleep(1)
         shot("10 epub display")
-        tap(app.buttons["Close"])
+        closeCard()
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
         shot("11 epub landscape")
@@ -174,7 +177,7 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Black"])
         sleep(1)
         shot("23 text black display")
-        tap(app.buttons["Close"])
+        closeCard()
         middle()
         sleep(1)
         shot("24 text black")
@@ -189,7 +192,7 @@ final class TourTests: XCTestCase {
         sleep(2)
         shot("27 text display landscape")
         XCUIDevice.shared.orientation = .portrait
-        sleep(1)
+        sleep(2)
         tap(app.buttons["Sepia"])
         let before = place.label
         tap(app.buttons["Original pages"])
