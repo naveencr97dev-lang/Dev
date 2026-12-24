@@ -24,6 +24,12 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
 
     var url: URL { library.shelf!.fileURL(book) }
 
+    override var isPaged: Bool { library.settings.pagedPDF }
+    private var outline: [ContentsItem] = []
+    private(set) var hasPassword = false
+    private var writtenPages = false
+    override var hasText: Bool { !hasPassword && !needsPassword && writtenPages }
+
     override func makeView() -> UIView {
         guard document == nil else { return container }
         container.addSubview(pdf)
@@ -46,7 +52,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
             return container
         }
         document = doc
-        if doc.isLocked { needsPassword = true; isLoading = false } else { show() }
+        if doc.isLocked { needsPassword = true; hasPassword = true; isLoading = false } else { show() }
         return container
     }
 
@@ -75,6 +81,9 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
                 MainActor.assumeIsolated { self?.selectionChanged() }
             },
         ]
+        outline = Self.outline(document)
+        writtenPages = PrintText.hasWords(document)
+        Self.hideMarks(document)
         drawHighlights()
         container.onResize = { [weak self] in self?.resized() }
         container.onTouch = { [weak self] in self?.touched = true }
@@ -82,6 +91,28 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         isReady = true
         if container.bounds.width > 1 { resized() }
         applyTrim()
+    }
+
+    /// Highlights saved in the file by another app. The file isn't changed, they just aren't shown.
+    private static func hideMarks(_ doc: PDFDocument) {
+        for i in 0..<doc.pageCount {
+            for a in doc.page(at: i)?.annotations ?? [] where ["Highlight", "Underline", "StrikeOut", "Squiggly"].contains(a.type ?? "") {
+                a.shouldDisplay = false
+            }
+        }
+    }
+
+    override func chapterName(at p: Position) -> String { Self.chapterName(outline, p.section) ?? book.title }
+
+    static func chapterName(_ outline: [ContentsItem], _ page: Int) -> String? { outline.last { $0.section <= page }?.title }
+
+    /// Updates the bottom bar for the page on screen.
+    private func named(_ page: Int) {
+        label = pageLabel(page)
+        pageText = label
+        chapter = chapterName(at: Position(section: page))
+        let end = outline.first { $0.section > page }?.section ?? document?.pageCount ?? book.sectionCount
+        left = outline.isEmpty ? "" : Self.leftInChapter(end - 1 - page)
     }
 
     override func close() {
@@ -182,7 +213,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
                             y: min(shown.maxY, full.maxY - full.height * p.fraction))
         show(page, at: point)
         place = p
-        label = pageLabel(p.section)
+        named(p.section)
         touched = false
         // PDFKit goes on laying out for a while and can drift. Hold the place until it stays put,
         // or the reader moves. Until then nothing is saved, so closing early keeps the right place.
@@ -230,7 +261,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
 
     private func settleSoon() {
         guard isReady, !isPlacing else { return }
-        if let page = pdf.currentPage, let document { label = pageLabel(document.index(for: page)) }
+        if let page = pdf.currentPage, let document { named(document.index(for: page)) }
         settle?.cancel()
         settle = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
@@ -242,6 +273,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         // Just after a rotation the page is still laid out for the old size, and the place would be wrong.
         guard isReady, !isPlacing, container.isLaidOut, let document, let p = currentPlace() else { return }
         let shown = pdf.currentPage.map { document.index(for: $0) } ?? p.section
+        named(shown)
         moved(to: p, label: pageLabel(shown))
     }
 
@@ -332,7 +364,7 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
         return found.map { MarginTrim.combine($0) }
     }
 
-    nonisolated private static func gray(_ page: PDFPage) -> ([UInt8], Int, Int)? {
+    nonisolated static func gray(_ page: PDFPage) -> ([UInt8], Int, Int)? {
         let box = page.bounds(for: .cropBox)
         guard box.width > 1, box.height > 1 else { return nil }
         let w = 240, h = min(1000, max(8, Int(240 * box.height / box.width)))
@@ -390,7 +422,10 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
             let quote = mine.compactMap(\.string).joined(separator: " ").collapsed
             let rects = mine.map { PageRect($0.bounds(for: page)) }.filter { $0.width > 0.5 && $0.height > 0.5 }
             if quote.isEmpty || rects.isEmpty { continue }
-            made.append(Highlight(section: document.index(for: page), quote: quote, color: color, rects: rects))
+            // Where the words are in the page's text, for reading it as text.
+            let ranges = (0..<selection.numberOfTextRanges(on: page)).map { selection.range(at: $0, on: page) }.filter { $0.length > 0 }
+            made.append(Highlight(section: document.index(for: page), quote: quote, color: color, rects: rects,
+                                  start: ranges.map(\.location).min(), end: ranges.map { $0.location + $0.length }.max()))
         }
         guard !made.isEmpty else { return nil }
         library.update(bookID) { $0.highlights += made }
@@ -421,8 +456,10 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
 
     // MARK: Contents and search
 
-    override func contents() -> [ContentsItem] {
-        guard let document, let root = document.outlineRoot else { return [] }
+    override func contents() -> [ContentsItem] { outline }
+
+    nonisolated static func outline(_ document: PDFDocument) -> [ContentsItem] {
+        guard let root = document.outlineRoot else { return [] }
         var out: [ContentsItem] = []
         func walk(_ node: PDFOutline, _ level: Int) {
             // Damaged files can nest forever.
@@ -442,8 +479,9 @@ final class PDFReader: Reader, UIGestureRecognizerDelegate {
 
     override func open(_ item: ContentsItem) { move(to: Position(section: item.section)) }
 
-    override func search(_ query: String) async -> [SearchHit] {
-        let url = url, password = password
+    override func search(_ query: String) async -> [SearchHit] { await Self.search(query, url, password) }
+
+    static func search(_ query: String, _ url: URL, _ password: String?) async -> [SearchHit] {
         let work = Task.detached(priority: .userInitiated) { () -> [SearchHit] in
             guard let doc = PDFDocument(url: url) else { return [] }
             if let password { _ = doc.unlock(withPassword: password) }

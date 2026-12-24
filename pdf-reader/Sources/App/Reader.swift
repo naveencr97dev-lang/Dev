@@ -21,6 +21,10 @@ class Reader: NSObject, ObservableObject {
     @Published var place: Position
     /// Where you are, for people: "Page 12 of 300" or a chapter and percentage.
     @Published var label = ""
+    /// For the bottom bar: the chapter, how much of it is left, and the page in the book.
+    @Published var chapter = ""
+    @Published var left = ""
+    @Published var pageText = ""
     @Published var hasSelection = false
     @Published var barsVisible = true
     @Published var isLocked = false
@@ -56,6 +60,8 @@ class Reader: NSObject, ObservableObject {
     func apply(_ settings: ReaderSettings, dark: Bool) {}
     func applyTrim() {}
     func applyRepair() {}
+    /// Whether this is a PDF that can also be read as flowing text.
+    var hasText: Bool { false }
     /// Moves without remembering where you were.
     func move(to position: Position) {}
     func turn(_ direction: Int) {}
@@ -72,7 +78,18 @@ class Reader: NSObject, ObservableObject {
     func capture() {}
     func close() {}
 
+    /// Names for the bottom bar at some place in the book.
+    func chapterName(at p: Position) -> String { book.sectionName(p.section) }
+    func pageName(at p: Position) -> String { "Page \(p.section + 1) of \(book.sectionCount)" }
+
     // MARK: Shared
+
+    /// Whether pages turn sideways right now.
+    var isPaged: Bool { library.settings.pagedEPUB }
+
+    static func leftInChapter(_ pages: Int) -> String {
+        pages <= 0 ? "Last page in chapter" : pages == 1 ? "1 page left in chapter" : "\(pages) pages left in chapter"
+    }
 
     func moved(to position: Position, label: String) {
         self.label = label
@@ -102,7 +119,7 @@ class Reader: NSObject, ObservableObject {
     }
 
     func tapped(at x: Double) {
-        let paged = book.format == .epub ? library.settings.pagedEPUB : library.settings.pagedPDF
+        let paged = isPaged
         if paged, !barsVisible, x < 0.25 { turn(-1) }
         else if paged, !barsVisible, x > 0.75 { turn(1) }
         else { barsVisible.toggle() }

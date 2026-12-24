@@ -20,7 +20,7 @@ test)
   xcrun simctl bootstatus "$UDID" -b
   xcodebuild test-without-building -project Folio.xcodeproj -scheme Folio -destination "id=$UDID" \
     -derivedDataPath build/tests -only-testing:"$2" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" 2>&1 \
-    | grep -E "error:|Test Case|Executed|\*\*|failed|Text back|Import took|Share screen|Wrong turn"
+    | grep -E "error:|Test Case|Executed|\*\*|failed|Text |LINE |Import took|Share screen|Wrong turn"
   ;;
 ipa)
   xcodebuild archive -project Folio.xcodeproj -scheme Folio -configuration Release \

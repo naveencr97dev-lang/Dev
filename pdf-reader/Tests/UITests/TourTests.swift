@@ -18,7 +18,7 @@ final class TourTests: XCTestCase {
         app.launchEnvironment["FOLIO_TEST_IMPORT"] = nil
         if importing {
             let dir = Bundle(for: Self.self).url(forResource: "Samples", withExtension: nil)!
-            app.launchEnvironment["FOLIO_TEST_IMPORT"] = ["sample.epub", "sample.pdf"].map { dir.appendingPathComponent($0).path }.joined(separator: "|")
+            app.launchEnvironment["FOLIO_TEST_IMPORT"] = ["sample.epub", "sample.pdf", "book.pdf"].map { dir.appendingPathComponent($0).path }.joined(separator: "|")
         }
         app.launch()
     }
@@ -53,22 +53,24 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Contents"])
         tap(app.staticTexts["Part 2"])
         XCTAssertTrue(app.staticTexts["Page 11 of 30"].waitForExistence(timeout: 10))
+        shot("03 pdf after a jump")
+        tap(app.buttons["More"])
+        shot("03 more")
         tap(app.buttons["Add bookmark"])
+        tap(app.buttons["More"])
         XCTAssertTrue(app.buttons["Remove bookmark"].waitForExistence(timeout: 5))
+        tap(app.buttons["Close"])
         tap(app.buttons["Display"])
         tap(app.switches["Trim margins"].switches.firstMatch)
         sleep(2)
         shot("04 pdf display")
         for colour in ["Black", "Sepia", "Automatic"] {
-            tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Page colour'")).firstMatch)
             tap(app.buttons[colour])
             sleep(1)
             if colour != "Automatic" { shot("04 pdf \(colour)") }
         }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
-        app.swipeDown(velocity: .fast)
-        sleep(1)
-        if !app.buttons["Lock page"].isHittable { middle() }
+        tap(app.buttons["Close"])
+        tap(app.buttons["More"])
         tap(app.buttons["Lock page"])
         app.swipeUp()
         shot("05 pdf locked")
@@ -88,12 +90,12 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Highlight Yellow"])
         sleep(1)
         shot("06 pdf highlight")
-        if !app.buttons["Contents"].exists { middle() }
-        tap(app.buttons["Contents"])
-        tap(app.buttons["Highlights"])
+        if !app.buttons["Notes and bookmarks"].exists { middle() }
+        tap(app.buttons["Notes and bookmarks"])
         sleep(1)
         shot("07 highlights list")
         app.swipeDown(velocity: .fast)
+        sleep(1)
         if !app.buttons["Library"].isHittable { middle() }
         tap(app.buttons["Library"])
 
@@ -113,8 +115,7 @@ final class TourTests: XCTestCase {
         tap(app.buttons["Display"])
         sleep(1)
         shot("10 epub display")
-        app.swipeDown(velocity: .fast)
-        sleep(1)
+        tap(app.buttons["Close"])
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
         shot("11 epub landscape")
@@ -153,5 +154,72 @@ final class TourTests: XCTestCase {
         print("Share screen after \(Date().timeIntervalSince(began)) s")
         shot("14 backup file")
         XCTAssertTrue(appeared, "the share screen offers Save to Files")
+    }
+
+    /// A printed book opens as text that fits the phone, and the original pages are one tap away.
+    func testReadAPrintedBook() {
+        launch(library: "print-" + UUID().uuidString, importing: true)
+        tap(book("Printed Lamp"))
+        let place = app.staticTexts["place"]
+        XCTAssertTrue(place.waitForExistence(timeout: 30))
+        sleep(2)
+        shot("20 text with bars")
+        tap(app.buttons["Contents"])
+        tap(app.staticTexts["Chapter 3"])
+        sleep(2)
+        shot("21 text after a jump")
+        tap(app.buttons["Display"])
+        sleep(1)
+        shot("22 text display")
+        tap(app.buttons["Black"])
+        sleep(1)
+        shot("23 text black display")
+        tap(app.buttons["Close"])
+        middle()
+        sleep(1)
+        shot("24 text black")
+        for _ in 0..<4 { app.swipeLeft(); usleep(700_000) }
+        shot("25 text further on")
+        tap(app.buttons["Add bookmark"])
+        sleep(1)
+        shot("26 text bookmarked")
+        middle()
+        tap(app.buttons["Display"])
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("27 text display landscape")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
+        tap(app.buttons["Sepia"])
+        let before = place.label
+        tap(app.buttons["Original pages"])
+        sleep(3)
+        shot("28 original pages")
+        XCTAssertEqual(place.label, before, "the same page in both views")
+    }
+
+    func testFolders() {
+        launch(library: "folders-" + UUID().uuidString, importing: true)
+        XCTAssertTrue(book("Printed Lamp").waitForExistence(timeout: 30))
+        for name in ["Productivity", "AI Engineering"] {
+            tap(app.buttons["New Folder"])
+            let field = app.textFields["Name"]
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.typeText(name)
+            tap(app.buttons["Save"])
+            sleep(1)
+        }
+        tap(book("Productivity"))
+        tap(app.buttons["Choose Books"].firstMatch)
+        sleep(1)
+        shot("30 folder books")
+        tap(book("Printed Lamp"))
+        tap(app.buttons["Done"])
+        sleep(1)
+        shot("31 folder")
+        XCTAssertTrue(book("Printed Lamp").exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(1)
+        shot("32 library with folders")
     }
 }

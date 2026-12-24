@@ -4,16 +4,18 @@ import Foundation
 public enum ReaderCSS {
     public struct Palette: Hashable, Sendable {
         public var background, text, secondary, link: String
+        /// For the bars around the page: their colour, and what is chosen or can be tapped.
+        public var bar, accent: String
         public var isDark: Bool
     }
 
     public static func palette(_ t: ReaderSettings.Theme, systemDark: Bool) -> Palette {
         switch t {
         case .auto: return palette(systemDark ? .dark : .light, systemDark: systemDark)
-        case .light: return Palette(background: "#FFFFFF", text: "#1C1C1E", secondary: "#6C6C70", link: "#0B57D0", isDark: false)
-        case .sepia: return Palette(background: "#F8F1E3", text: "#4B3B2A", secondary: "#8A7660", link: "#8A4B12", isDark: false)
-        case .gray: return Palette(background: "#4A4A4E", text: "#EDEDF0", secondary: "#B8B8BE", link: "#A8C7FA", isDark: true)
-        case .dark: return Palette(background: "#000000", text: "#DADADF", secondary: "#8E8E93", link: "#8AB4F8", isDark: true)
+        case .light: return Palette(background: "#FFFFFF", text: "#1C1C1E", secondary: "#6C6C70", link: "#0B57D0", bar: "#F6F6F7", accent: "#176080", isDark: false)
+        case .sepia: return Palette(background: "#F8F1E3", text: "#4B3B2A", secondary: "#7D6A55", link: "#8A4B12", bar: "#EFE5D1", accent: "#8A4B12", isDark: false)
+        case .gray: return Palette(background: "#4A4A4E", text: "#EDEDF0", secondary: "#B8B8BE", link: "#A8C7FA", bar: "#3A3A3D", accent: "#9AD3EA", isDark: true)
+        case .dark: return Palette(background: "#111111", text: "#E6E6EA", secondary: "#98989F", link: "#6CB8E6", bar: "#1E1E20", accent: "#7CC7E4", isDark: true)
         }
     }
 
@@ -43,7 +45,8 @@ public enum ReaderCSS {
         html { background: \(p.background) !important; font-size: \(s.fontSize)% !important; margin: 0 !important; padding: 0 !important;
           -webkit-text-size-adjust: none !important; }
         body { background: \(p.background) !important; color: \(p.text) !important; margin: 0 !important; max-width: none !important;
-          line-height: \(line) !important; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; box-sizing: border-box !important; }
+          line-height: \(line) !important; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; box-sizing: border-box !important;
+          -webkit-hyphenate-limit-before: 3; -webkit-hyphenate-limit-after: 3; -webkit-hyphenate-limit-lines: 2; }
         body * { color: inherit !important; background-color: transparent !important; border-color: \(p.secondary) !important; }
         p, li, blockquote, dd { line-height: \(line) !important; }
         a[href], a[href] * { color: \(p.link) !important; }
@@ -73,6 +76,9 @@ public enum ReaderCSS {
         } else {
             css += "body { padding: 16px \(side)px 72px !important; }\nimg, svg, video, image { height: auto !important; }\n"
         }
+        // Charts printed on white paper take the page's colours instead of glaring.
+        if p.isDark { css += "img.folio-paper { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }\n" }
+        else if s.theme == .sepia { css += "img.folio-paper { mix-blend-mode: multiply; }\n" }
         for c in HighlightColor.allCases {
             css += "mark.folio-hl.folio-\(c.rawValue) { background-color: \(color(c, dark: p.isDark)) !important; color: inherit !important; }\n"
         }
@@ -86,7 +92,8 @@ public enum ReaderCSS {
         if let family {
             css += "body, body :not(pre):not(code):not(kbd):not(samp) { font-family: \(family) !important; }\n"
         }
-        if s.justify { css += "p, .folio-p { text-align: justify !important; }\n" }
+        // reader.js marks the running text, so titles and verses the book centres stay centred.
+        css += ".folio-text, .folio-p { text-align: \(s.justify ? "justify" : "start") !important; }\n"
         return css
     }
 }

@@ -2,18 +2,13 @@ import SwiftUI
 import WebKit
 
 /// Reads an EPUB in a web view, one chapter at a time. `reader.js` handles pages, places and highlights.
-final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegate {
-    private enum Target {
-        case place(Position), id(String), end, match(String, Double)
-
-        var json: [String: Any] {
-            switch self {
-            case .place(let p): return ["offset": p.offset ?? -1, "fraction": p.fraction]
-            case .id(let id): return ["id": id]
-            case .end: return ["end": true]
-            case .match(let text, let f): return ["match": text, "matchFraction": f]
-            }
-        }
+class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegate {
+    enum Target {
+        /// A place as the book counts them.
+        case place(Position)
+        case start, id(String), end, match(String, Double)
+        /// Worked out once the chapter has been prepared.
+        case later(@MainActor () -> [String: Any])
     }
 
     /// Passes page messages on without keeping the reader alive.
@@ -28,7 +23,8 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     private let container = SizedView()
     private(set) var web: WKWebView?
     private var root: URL?
-    private var section = 0
+    /// The chapter on screen, as a web page.
+    private(set) var section = 0
     private var pending: Target?
     private var css = ""
     private var paged = true
@@ -40,7 +36,38 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     /// The styles and highlights the chapter was opened with.
     private var openedWith = (css: "", paged: true, highlights: "")
 
-    private var info: EPUBInfo { book.epub ?? EPUBInfo(spine: [], spineSizes: [], toc: [], coverPath: nil) }
+    // MARK: What a book read this way has to provide. A PDF read as text has its own answers.
+
+    var info: EPUBInfo { book.epub ?? EPUBInfo(spine: [], spineSizes: [], toc: [], coverPath: nil) }
+    var repairs: Bool { book.repairText }
+    /// Gets the book ready and gives the folder its chapters are in.
+    func prepare() async throws -> URL {
+        guard let shelf = library.shelf else { throw CocoaError(.fileNoSuchFile) }
+        let file = shelf.fileURL(book), id = bookID
+        return try await Task.detached(priority: .userInitiated) { try BookFiles.unpack(file, id: id) }.value
+    }
+    func isPrepared(_ chapter: Int) -> Bool { true }
+    func prepare(_ chapter: Int) async throws {}
+    func didOpen(_ chapter: Int) {}
+    func webChapter(for p: Position) -> Int { p.section }
+    /// Between a place in the book and one in the chapter's web page.
+    func inner(_ p: Position) -> Position { p }
+    func outer(_ p: Position) -> Position { p }
+    func nextName(after chapter: Int) -> String { book.sectionName(chapter + 1) }
+    func screensLeft(_ left: Int, screens: Int, in chapter: Int) -> Int { left }
+
+    private func json(_ target: Target) -> [String: Any] {
+        switch target {
+        case .place(let p):
+            let q = inner(p)
+            return ["offset": q.offset ?? -1, "fraction": q.fraction]
+        case .start: return ["offset": -1, "fraction": 0]
+        case .id(let id): return ["id": id]
+        case .end: return ["end": true]
+        case .match(let text, let f): return ["match": text, "matchFraction": f]
+        case .later(let make): return make()
+        }
+    }
 
     // MARK: Setup
 
@@ -76,7 +103,6 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(v)
         web = v
-        section = min(max(place.section, 0), max(0, info.spine.count - 1))
         // Chapters are laid out to the screen, so wait until there is one.
         container.onResize = { [weak self] in
             guard let self else { return }
@@ -87,16 +113,15 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     }
 
     private func start() async {
-        guard let shelf = library.shelf, !info.spine.isEmpty else {
-            failure = "This EPUB can't be opened."
+        do {
+            root = try await prepare()
+        } catch {
+            failure = "This book can't be opened: \(error.localizedDescription)"
             isLoading = false
             return
         }
-        let file = shelf.fileURL(book), id = bookID
-        do {
-            root = try await Task.detached(priority: .userInitiated) { try BookFiles.unpack(file, id: id) }.value
-        } catch {
-            failure = "This EPUB can't be opened: \(error.localizedDescription)"
+        guard !info.spine.isEmpty else {
+            failure = "This book has no text to show."
             isLoading = false
             return
         }
@@ -105,7 +130,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         if let list = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "folio", encodedContentRuleList: rules) {
             web?.configuration.userContentController.add(list)
         }
-        load(section, .place(place))
+        load(min(max(webChapter(for: place), 0), info.spine.count - 1), .place(place))
     }
 
     override func close() {
@@ -123,19 +148,33 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         pending = target
         isTurningChapter = true
         web.alpha = 0
-        web.loadFileURL(root.appendingPathComponent(info.spine[chapter]), allowingReadAccessTo: root)
+        let page = root.appendingPathComponent(info.spine[chapter]), number = loads
+        if isPrepared(chapter) {
+            web.loadFileURL(page, allowingReadAccessTo: root)
+            return
+        }
+        web.stopLoading()
+        isLoading = true
+        Task {
+            do { try await prepare(chapter) } catch {
+                if number == loads { failed(error) }
+                return
+            }
+            // Another chapter may have been asked for meanwhile.
+            if number == loads { web.loadFileURL(page, allowingReadAccessTo: root) }
+        }
     }
 
-    private func show(_ chapter: Int, _ target: Target) {
-        if chapter == section, !isTurningChapter { run("Folio.go(\(json(target.json)))") } else { load(chapter, target) }
+    func show(_ chapter: Int, _ target: Target) {
+        if chapter == section, !isTurningChapter { run("Folio.go(\(json(json(target))))") } else { load(chapter, target) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        let next = section + 1 < info.spine.count ? "Next: " + book.sectionName(section + 1) : ""
+        let next = section + 1 < info.spine.count ? "Next: " + nextName(after: section) : ""
         let highlights = highlightList()
-        let options: [String: Any] = ["css": css, "paged": paged, "next": next, "highlights": highlights, "tidy": book.repairText,
+        let options: [String: Any] = ["css": css, "paged": paged, "next": next, "highlights": highlights, "tidy": repairs,
                                       "load": loads, "width": webView.bounds.width, "height": webView.bounds.height,
-                                      "target": (pending ?? .place(.start)).json]
+                                      "target": json(pending ?? .start)]
         pending = nil
         openedWith = (css, paged, json(highlights))
         webView.scrollView.isPagingEnabled = paged
@@ -151,6 +190,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         isTurningChapter = false
         isLoading = false
         web?.alpha = 1
+        didOpen(section)
         // Changed while the chapter was opening.
         if openedWith.css != css || openedWith.paged != paged {
             web?.scrollView.isPagingEnabled = paged
@@ -188,7 +228,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         let base = root.resolvingSymlinksInPath().path, path = url.resolvingSymlinksInPath().path
         guard path.hasPrefix(base), let chapter = info.spineIndex(of: String(path.dropFirst(base.count))) else { return }
         let fragment = url.fragment.map { $0.removingPercentEncoding ?? $0 }
-        jump { show(chapter, fragment.map { .id($0) } ?? .place(.start)) }
+        jump { show(chapter, fragment.map { .id($0) } ?? .start) }
     }
 
     // MARK: Messages from the page
@@ -202,9 +242,11 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
             page = Int(number("page"))
             pages = Int(number("pages"))
             let offset = Int(number("offset"))
-            let p = Position(section: section, fraction: number("fraction"), offset: offset >= 0 ? offset : nil)
-            let share = info.progress(chapter: p.section, fraction: p.fraction)
-            moved(to: p, label: "\(book.sectionName(section)) · \(Int((share * 100).rounded(.down)))%")
+            let p = outer(Position(section: section, fraction: number("fraction"), offset: offset >= 0 ? offset : nil))
+            chapter = chapterName(at: p)
+            pageText = pageName(at: p)
+            left = Self.leftInChapter(screensLeft(Int(number("left")), screens: pages, in: section))
+            moved(to: p, label: placeLabel(p))
         case "selection": hasSelection = (m["active"] as? NSNumber)?.boolValue ?? false
         case "highlight": tappedHighlight = (m["id"] as? String).flatMap(UUID.init(uuidString:))
         case "tap": tapped(at: number("x"))
@@ -213,7 +255,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         }
     }
 
-    private func nextChapter() { if section + 1 < info.spine.count { load(section + 1, .place(.start)) } }
+    private func nextChapter() { if section + 1 < info.spine.count { load(section + 1, .start) } }
     private func previousChapter() { if section > 0 { load(section - 1, .end) } }
 
     nonisolated func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool { true }
@@ -226,6 +268,16 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     }
 
     // MARK: Reader
+
+    func placeLabel(_ p: Position) -> String {
+        "\(book.sectionName(p.section)) · \(Int((info.progress(chapter: p.section, fraction: p.fraction) * 100).rounded(.down)))%"
+    }
+
+    /// EPUBs have no pages of their own. These come from the amount of text, so they stay the same at any text size.
+    override func pageName(at p: Position) -> String {
+        let total = max(1, info.spineSizes.reduce(0, +) / 2000)
+        return "Page \(1 + Int((info.progress(chapter: p.section, fraction: p.fraction) * Double(total - 1)).rounded(.down))) of \(total)"
+    }
 
     override func apply(_ settings: ReaderSettings, dark: Bool) {
         let new = ReaderCSS.css(settings, systemDark: dark)
@@ -240,7 +292,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
     /// Loads the chapter again, at the same place.
     override func applyRepair() { load(section, .place(place)) }
 
-    override func move(to p: Position) { show(p.section, .place(p)) }
+    override func move(to p: Position) { show(webChapter(for: p), .place(p)) }
 
     override func turn(_ direction: Int) {
         guard !isTurningChapter else { return }
@@ -260,7 +312,7 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         }
     }
 
-    override func open(_ item: ContentsItem) { show(item.section, item.fragment.map { .id($0) } ?? .place(.start)) }
+    override func open(_ item: ContentsItem) { show(item.section, item.fragment.map { .id($0) } ?? .start) }
     override func open(_ h: Highlight) { show(h.section, .place(Position(section: h.section, offset: h.start))) }
     override func open(_ hit: SearchHit) { show(hit.section, .match(hit.match, hit.fraction)) }
 
@@ -280,13 +332,18 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
     }
 
+    /// Saves a selection made in the chapter on screen.
+    func save(_ range: Range<Int>, _ text: String, _ color: HighlightColor) async -> Highlight? {
+        let h = Highlight(section: section, quote: text, color: color, start: range.lowerBound, end: range.upperBound)
+        library.update(bookID) { $0.highlights.append(h) }
+        return h
+    }
+
     override func highlightSelection(_ color: HighlightColor) async -> Highlight? {
         guard let web, let s = try? await web.evaluateJavaScript("Folio.selection()") as? [String: Any],
               let start = (s["start"] as? NSNumber)?.intValue, let end = (s["end"] as? NSNumber)?.intValue,
-              let text = s["text"] as? String else { return nil }
-        let h = Highlight(section: section, quote: text, color: color, start: start, end: end)
-        library.update(bookID) { $0.highlights.append(h) }
-        return h
+              start < end, let text = s["text"] as? String else { return nil }
+        return await save(start..<end, text, color)
     }
 
     override func clearSelection() {
@@ -294,10 +351,17 @@ final class EPUBReader: Reader, WKNavigationDelegate, UIGestureRecognizerDelegat
         hasSelection = false
     }
 
+    /// The highlights in a chapter and where they are in its text.
+    func highlights(inChapter chapter: Int) -> [(Highlight, Range<Int>)] {
+        book.highlights(in: chapter).compactMap { h in
+            guard let start = h.start, let end = h.end, start < end else { return nil }
+            return (h, start..<end)
+        }
+    }
+
     private func highlightList() -> [[String: Any]] {
-        book.highlights(in: section).compactMap { h in
-            guard let start = h.start, let end = h.end else { return nil }
-            return ["id": h.id.uuidString, "start": start, "end": end, "color": h.color.rawValue]
+        highlights(inChapter: section).map { h, r in
+            ["id": h.id.uuidString, "start": r.lowerBound, "end": r.upperBound, "color": h.color.rawValue]
         }
     }
 

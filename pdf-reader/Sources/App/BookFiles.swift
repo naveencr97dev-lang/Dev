@@ -59,5 +59,8 @@ enum BookFiles {
         return folder
     }
 
+    /// Where a PDF's flowing text is kept. The number goes up when the way it's made changes.
+    static func textFolder(_ id: UUID) -> URL { unpackedFolder(id).appendingPathComponent("text-1", isDirectory: true) }
+
     static func removeUnpacked(_ id: UUID) { try? FileManager.default.removeItem(at: unpackedFolder(id)) }
 }

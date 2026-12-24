@@ -7,7 +7,7 @@ public struct Position: Codable, Hashable, Sendable {
     public var section: Int
     /// How far down the page or through the chapter, 0...1.
     public var fraction: Double
-    /// EPUB: character offset in the chapter's text. Survives font and size changes.
+    /// Character offset in the text of the chapter (EPUB) or page (PDF read as text). Survives font and size changes.
     public var offset: Int?
     /// PDF: zoom relative to fit-width, when zoomed in.
     public var zoom: Double?
@@ -43,7 +43,7 @@ public struct Highlight: Codable, Identifiable, Hashable, Sendable {
     public var color: HighlightColor
     /// PDF: one rectangle per line of text.
     public var rects: [PageRect]?
-    /// EPUB: character range in the chapter's text.
+    /// Character range in the text of the chapter (EPUB) or page (PDF).
     public var start: Int?
     public var end: Int?
     public var created: Date
@@ -63,8 +63,9 @@ public struct Highlight: Codable, Identifiable, Hashable, Sendable {
 
     /// Reading order inside a section.
     var sortKey: Double {
-        if let start { return Double(start) }
+        // Rectangles first: older PDF highlights have nothing else.
         if let top = rects?.map({ $0.y + $0.height }).max() { return -top }
+        if let start { return Double(start) }
         return 0
     }
 }
@@ -108,6 +109,8 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
     public var trimMargins: Bool
     /// EPUB: join lines and hide page headers in books converted badly from print.
     public var repairText: Bool
+    /// PDF: read as flowing text instead of the printed pages. Not decided until the book is first opened.
+    public var asText: Bool?
     public var epub: EPUBInfo?
     /// When title, author, collections or finished last changed.
     public var detailsModified: Date
@@ -155,6 +158,7 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
         removed = try c.decodeIfPresent(Set<UUID>.self, forKey: .removed) ?? []
         trimMargins = try c.decodeIfPresent(Bool.self, forKey: .trimMargins) ?? false
         repairText = try c.decodeIfPresent(Bool.self, forKey: .repairText) ?? true
+        asText = try c.decodeIfPresent(Bool.self, forKey: .asText)
         epub = try c.decodeIfPresent(EPUBInfo.self, forKey: .epub)
         detailsModified = try c.decodeIfPresent(Date.self, forKey: .detailsModified) ?? added
     }
@@ -163,9 +167,14 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
     public var progress: Double {
         if finished != nil { return 1 }
         guard lastOpened != nil else { return 0 }
-        if let epub { return epub.progress(chapter: position.section, fraction: position.fraction) }
-        guard sectionCount > 1 else { return position.fraction }
-        return min(1, max(0, Double(position.section) / Double(sectionCount - 1)))
+        return share(of: position)
+    }
+
+    /// How far into the book a place is, 0...1.
+    public func share(of p: Position) -> Double {
+        if let epub { return epub.progress(chapter: p.section, fraction: p.fraction) }
+        guard sectionCount > 1 else { return p.fraction }
+        return min(1, max(0, Double(p.section) / Double(sectionCount - 1)))
     }
 
     public func highlights(in section: Int) -> [Highlight] { highlights.filter { $0.section == section } }
@@ -210,6 +219,7 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
             out.lastOpened = other.lastOpened
             out.trimMargins = other.trimMargins
             out.repairText = other.repairText
+            out.asText = other.asText ?? asText
         }
         out.removed = removed.union(other.removed)
         var marks = Dictionary(highlights.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

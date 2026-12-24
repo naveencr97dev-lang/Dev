@@ -32,15 +32,19 @@ public struct ReaderSettings: Codable, Hashable, Sendable {
 
     public var theme = Theme.auto
     public var fontSize = 110
-    public var font = FontFace.original
+    public var font = FontFace.serif
     public var spacing = Spacing.normal
     public var margins = Margins.normal
-    public var justify = false
+    public var justify = true
     /// Turn pages sideways instead of scrolling.
     public var pagedEPUB = true
     public var pagedPDF = false
     public var highlightColor = HighlightColor.yellow
     public var keepAwake = true
+    /// Folders in the library, so a new one can be empty.
+    public var folders: [String] = []
+    /// Which set of defaults these came from. Older settings get the newer book look once.
+    public private(set) var look = 2
 
     public init() {}
 
@@ -61,5 +65,10 @@ public struct ReaderSettings: Codable, Hashable, Sendable {
         pagedPDF = get(.pagedPDF, d.pagedPDF)
         highlightColor = get(.highlightColor, d.highlightColor)
         keepAwake = get(.keepAwake, d.keepAwake)
+        folders = get(.folders, d.folders)
+        if get(.look, 1) < d.look {
+            font = d.font
+            justify = d.justify
+        }
     }
 }

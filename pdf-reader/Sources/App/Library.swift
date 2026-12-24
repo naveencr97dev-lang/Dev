@@ -79,8 +79,41 @@ final class Library: ObservableObject {
 
     func book(_ id: UUID) -> Book? { books.first { $0.id == id } }
 
-    var collections: [String] {
-        Array(Set(books.flatMap(\.collections))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    /// Folders, by name. Books carry the names of the folders they are in, and can be in several.
+    var folders: [String] {
+        Array(Set(books.flatMap(\.collections) + settings.folders)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// The folder's name, using an existing one that only differs in capitals.
+    @discardableResult func addFolder(_ name: String) -> String? {
+        guard let name = name.collapsed.nilIfEmpty else { return nil }
+        if let same = folders.first(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) { return same }
+        updateSettings { $0.folders.append(name) }
+        return name
+    }
+
+    func set(_ id: UUID, in folder: String, _ on: Bool) {
+        guard let b = book(id), b.collections.contains(folder) != on else { return }
+        updateDetails(id) { if on { $0.collections.append(folder) } else { $0.collections.removeAll { $0 == folder } } }
+        // Keep the folder when its last book leaves.
+        if !settings.folders.contains(folder) { updateSettings { $0.folders.append(folder) } }
+    }
+
+    @discardableResult func renameFolder(_ old: String, to new: String) -> String? {
+        guard let new = new.collapsed.nilIfEmpty, new != old else { return nil }
+        // Renaming to another folder's name puts them together.
+        let target = folders.first { $0 != old && $0.caseInsensitiveCompare(new) == .orderedSame } ?? new
+        for b in books where b.collections.contains(old) {
+            updateDetails(b.id) { $0.collections = Array(Set($0.collections.map { $0 == old ? target : $0 })).sorted() }
+        }
+        updateSettings { $0.folders = Array(Set($0.folders.filter { $0 != old } + [target])).sorted() }
+        return target
+    }
+
+    /// Only the folder goes; its books stay in the library.
+    func removeFolder(_ name: String) {
+        for b in books where b.collections.contains(name) { updateDetails(b.id) { $0.collections.removeAll { $0 == name } } }
+        updateSettings { $0.folders.removeAll { $0 == name } }
     }
 
     // MARK: Changes

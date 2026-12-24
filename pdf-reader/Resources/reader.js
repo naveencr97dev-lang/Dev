@@ -125,6 +125,12 @@
   function page() { return paged ? Math.min(pageCount() - 1, Math.max(0, Math.round(window.scrollX / pageWidth()))) : 0; }
   function maxScroll() { return Math.max(0, scroller().scrollHeight - viewHeight()); }
 
+  // Screens still to come in this chapter.
+  function screensLeft() {
+    if (paged) return pageCount() - 1 - page();
+    return Math.max(0, Math.ceil((maxScroll() - window.scrollY - 8) / Math.max(1, viewHeight())));
+  }
+
   function screenSize() { return viewWidth() + 'x' + viewHeight(); }
 
   // target: what was asked for, so a new layout can go there again rather than to where the old one ended up.
@@ -241,7 +247,7 @@
     // Until the reader moves, keep the exact place asked for, so reopening never drifts.
     var o = anchor && anchor.offset >= 0 ? anchor.offset : firstVisible();
     place = { offset: o < 0 ? -1 : Math.floor(o), fraction: fraction() };
-    var msg = { type: 'place', offset: place.offset, fraction: place.fraction, page: page(), pages: pageCount() };
+    var msg = { type: 'place', offset: place.offset, fraction: place.fraction, page: page(), pages: pageCount(), left: screensLeft() };
     var key = JSON.stringify(msg);
     if (key === lastSent) return;
     lastSent = key;
@@ -267,7 +273,7 @@
     if (target) { lastSent = ''; report(); return; }
     place = keep;
     lastSent = '';
-    var msg = { type: 'place', offset: keep.offset, fraction: fraction(), page: page(), pages: pageCount() };
+    var msg = { type: 'place', offset: keep.offset, fraction: fraction(), page: page(), pages: pageCount(), left: screensLeft() };
     post(msg);
   }
 
@@ -281,6 +287,16 @@
     s.textContent = css;
   }
 
+  // Running text can be justified. Text the book centres or sets to the right keeps its place.
+  function markText() {
+    var all = document.body.querySelectorAll('p, li, dd, blockquote, div');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i], own = el.nodeName !== 'DIV' && el.nodeName !== 'div';
+      for (var n = el.firstChild; n && !own; n = n.nextSibling) own = n.nodeType === 3 && !!n.data.trim();
+      if (own && !/center|right|end/.test(getComputedStyle(el).textAlign)) el.classList.add('folio-text');
+    }
+  }
+
   function normalized(s) { return s.replace(/\s+/g, ' ').trim(); }
 
   window.Folio = {
@@ -291,6 +307,7 @@
       ready = false;
       paged = o.paged;
       ensureViewport();
+      markText();
       setCSS(o.css);
       if (o.tidy && window.FolioTidy && window.FolioTidy()) index = null;
       this.setNext(o.next || '');

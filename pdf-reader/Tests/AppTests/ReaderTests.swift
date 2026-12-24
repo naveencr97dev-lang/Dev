@@ -393,4 +393,145 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(kept, made.quote, "still marked after reopening")
         close(again)
     }
+
+    // MARK: A PDF read as text
+
+    private func openText() async throws -> (Book, PDFTextReader) {
+        let book = try await add("book.pdf")
+        XCTAssertTrue(PrintText.suits(library.shelf!.fileURL(book)), "a long written book opens as text")
+        let r = try await open(PDFTextReader(book: book, library: library), paged: true)
+        r.isLocked = false
+        return (book, r)
+    }
+
+    /// PDFKit's own idea of the lines has to come out as the paragraphs that were printed.
+    func testPDFTextIsTheBookParagraphByParagraph() async throws {
+        let book = try await add("book.pdf")
+        let truth = try JSONDecoder().decode([[String]].self, from: Data(contentsOf: sample("book-truth.json")))
+        let source = PrintText(url: library.shelf!.fileURL(book), folder: root.appendingPathComponent("text"))
+        let began = Date(), plan = try await source.prepare()
+        print("Text plan took \(Date().timeIntervalSince(began)) s")
+        XCTAssertEqual(plan.chapters.map(\.title), ["Chapter 1", "Chapter 2", "Chapter 3", "Chapter 4"])
+        var html = ""
+        for i in plan.chapters.indices {
+            let start = Date()
+            html += try await source.chapter(i).body
+            print("Text chapter took \(Date().timeIntervalSince(start)) s")
+        }
+        let got = html.replacingOccurrences(of: "</(p|h[1-3]|figure)>", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "<figure>", with: "[picture]").replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .split(separator: "\n").map(String.init)
+        func plain(_ a: [String]) -> [String] { a.filter { !$0.contains("[picture]") && !$0.hasPrefix("1 The lamp was") } }
+        let a = plain(got), b = plain(truth.map { $0[0] == "img" ? "[picture]" : $0[1] })
+        let wrong = b.filter { !a.contains($0) }, extra = a.filter { !b.contains($0) }
+        print("Wrong turn check: \(wrong.count) of \(b.count) paragraphs differ")
+        if !wrong.isEmpty {
+            // What PDFKit made of the pages, to see why.
+            let doc = PDFDocument(url: library.shelf!.fileURL(book))!
+            for n in [0, 1, 20, 21, 22] {
+                if let p = doc.page(at: n) {
+                    let read = await source.read(p, n)
+                    for l in read.lines.prefix(9) { print("LINE \(n) x\(l.x) y\(l.y) w\(l.width) h\(l.height) s\(l.size) \(l.text.prefix(40))") }
+                }
+            }
+        }
+        XCTAssertLessThanOrEqual(wrong.count, b.count / 50, "\(wrong.prefix(4))\ninstead\n\(extra.prefix(6))")
+        XCTAssertEqual(got.filter { $0.contains("[picture]") }.count, 4)
+        XCTAssertEqual(got.filter { $0.hasPrefix("1 The lamp was") }.count, 4)
+    }
+
+    func testPDFTextAndPagesShareThePlace() async throws {
+        let (book, r) = try await openText()
+        XCTAssertEqual(r.pageText, "Page 1 of \(book.sectionCount)")
+        r.move(to: Position(section: 16, fraction: 0.5))
+        try await wait("chapter 2") { r.place.section == 16 && r.chapter == "Chapter 2" }
+        for _ in 0..<3 { r.turn(1); try await Task.sleep(for: .milliseconds(400)) }
+        let kept = r.place
+        XCTAssertNotNil(kept.offset)
+        close(r)
+        XCTAssertEqual(library.book(book.id)?.position, kept)
+        // The original pages open where the text was.
+        let pages = try await open(PDFReader(book: library.book(book.id)!, library: library))
+        try await settle(pages)
+        XCTAssertEqual(pages.place.section, kept.section)
+        XCTAssertEqual(pages.place.fraction, kept.fraction, accuracy: 0.03)
+        XCTAssertEqual(pages.chapter, "Chapter 2")
+        close(pages)
+        let again = try await open(PDFTextReader(book: library.book(book.id)!, library: library), paged: true)
+        XCTAssertLessThanOrEqual(abs(again.place.section - kept.section), 1)
+        close(again)
+    }
+
+    /// Every page turn goes forward to the end, over chapter ends, and the last page finishes the book.
+    func testPDFTextTurnsThroughTheWholeBook() async throws {
+        let (book, r) = try await openText()
+        var last = -1
+        for n in 0..<400 {
+            let before = (r.section, r.page)
+            if r.section == 3, r.page == r.pages - 1 { break }
+            r.turn(1)
+            try await wait("turn \(n)") { (r.section, r.page) != before && !r.isLoading }
+            XCTAssertGreaterThanOrEqual(r.place.section, last, "Wrong turn at \(n)")
+            last = r.place.section
+        }
+        XCTAssertEqual(r.section, 3)
+        XCTAssertEqual(r.place.section, book.sectionCount - 1)
+        close(r)
+    }
+
+    func testPDFTextHighlightsShowInBothViews() async throws {
+        let (book, r) = try await openText()
+        // Nothing is highlighted until the reader does it, even where the file has marks from another app.
+        r.move(to: Position(section: 11))
+        try await wait("chapter 2") { r.chapter == "Chapter 2" }
+        XCTAssertTrue(r.book.highlights.isEmpty)
+        let web = try XCTUnwrap(r.web)
+        _ = try await web.evaluateJavaScript("(function(){var p=document.querySelectorAll('p')[3],a=document.createRange();a.selectNodeContents(p);var s=getSelection();s.removeAllRanges();s.addRange(a);return 1})()")
+        let made = await r.highlight(.green)
+        let h = try XCTUnwrap(made)
+        XCTAssertFalse(h.rects?.isEmpty ?? true)
+        XCTAssertNotNil(h.start)
+        try await Task.sleep(for: .milliseconds(300))
+        let shown = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('mark.folio-hl')).map(m=>m.textContent).join('')") as? String
+        XCTAssertTrue(shown?.collapsed.contains(h.quote.prefix(40)) ?? false, shown ?? "")
+
+        let hits = await r.search("captain")
+        XCTAssertGreaterThan(hits.count, 10)
+        r.open(hits[hits.count - 1])
+        try await wait("search result") { r.place.section >= hits[hits.count - 1].section - 1 && !r.isLoading }
+        close(r)
+
+        let pages = try await open(PDFReader(book: library.book(book.id)!, library: library))
+        pages.open(h)
+        try await settle(pages)
+        XCTAssertLessThanOrEqual(abs(pages.place.section - h.section), 1)
+        let page = try XCTUnwrap(pages.pdf.document?.page(at: h.section))
+        XCTAssertTrue(page.annotations.contains { $0.type == "Highlight" && $0.shouldDisplay })
+        // Only ours are shown.
+        for i in 0..<book.sectionCount where i != h.section {
+            for a in pages.pdf.document?.page(at: i)?.annotations ?? [] where a.type == "Highlight" {
+                XCTAssertFalse(a.shouldDisplay && !library.book(book.id)!.highlights.contains { $0.section == i }, "page \(i + 1)")
+            }
+        }
+        close(pages)
+    }
+
+    // MARK: Folders
+
+    func testFolders() async throws {
+        let book = try await add("sample.epub")
+        XCTAssertEqual(library.addFolder("  Productivity "), "Productivity")
+        XCTAssertEqual(library.addFolder("productivity"), "Productivity", "no second one in other capitals")
+        library.addFolder("Studying")
+        library.set(book.id, in: "Productivity", true)
+        library.set(book.id, in: "Studying", true)
+        XCTAssertEqual(Library(root: root).folders, ["Productivity", "Studying"], "empty or not, they are kept")
+        library.renameFolder("Productivity", to: "Work")
+        XCTAssertEqual(library.book(book.id)?.collections, ["Studying", "Work"])
+        library.removeFolder("Studying")
+        XCTAssertEqual(library.folders, ["Work"])
+        library.set(book.id, in: "Work", false)
+        XCTAssertEqual(Library(root: root).folders, ["Work"], "a folder stays when its last book leaves")
+        XCTAssertEqual(library.books.count, 1)
+    }
 }
