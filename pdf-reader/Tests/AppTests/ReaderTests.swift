@@ -327,7 +327,8 @@ final class ReaderTests: XCTestCase {
         let r = try await open(EPUBReader(book: b, library: library), paged: true)
         r.move(to: .start)
         try await Task.sleep(for: .milliseconds(500))
-        for direction in [1, -1] {
+        // Three times, as a wrong turn can be rare.
+        for direction in [1, -1, 1, -1, 1, -1] {
             // Every turn must land on the very next page, or the first or last page of the next chapter.
             var steps = 0
             while steps < 400 {

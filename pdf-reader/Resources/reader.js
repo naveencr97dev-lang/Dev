@@ -115,12 +115,17 @@
   // MARK: Layout and place
 
   function scroller() { return document.scrollingElement || document.documentElement; }
-  function pageWidth() { return window.innerWidth; }
+  // The size the text is laid out for. Not window.innerWidth: iOS can report 980 there for a moment, at any
+  // time, while the layout stays the same, and a page turn worked out from that lands pages away.
+  function viewWidth() { return scroller().clientWidth; }
+  function viewHeight() { return scroller().clientHeight; }
+  // The body is exactly one screen wide, and so is each column.
+  function pageWidth() { return (paged && document.body.getBoundingClientRect().width) || viewWidth(); }
   function pageCount() { return paged ? Math.max(1, Math.round(scroller().scrollWidth / pageWidth())) : 1; }
   function page() { return paged ? Math.min(pageCount() - 1, Math.max(0, Math.round(window.scrollX / pageWidth()))) : 0; }
-  function maxScroll() { return Math.max(0, scroller().scrollHeight - window.innerHeight); }
+  function maxScroll() { return Math.max(0, scroller().scrollHeight - viewHeight()); }
 
-  function screenSize() { return window.innerWidth + 'x' + window.innerHeight; }
+  function screenSize() { return viewWidth() + 'x' + viewHeight(); }
 
   // target: what was asked for, so a new layout can go there again rather than to where the old one ended up.
   function hold(offset, target) {
@@ -159,7 +164,7 @@
 
   // Offset of the first text on screen, or -1 if there is none (a picture page).
   function firstVisible() {
-    var w = window.innerWidth, h = window.innerHeight;
+    var w = viewWidth(), h = viewHeight();
     for (var y = 6; y < h; y += 10) {
       for (var i = 0; i < 3; i++) {
         var x = [50, w / 2, w - 60][i];
@@ -177,7 +182,7 @@
     var o = offsetOf(node, at);
     if (o < 0) return null;
     var here = rectAt(o);
-    if (!here || here.bottom < 2 || here.top > window.innerHeight || here.right < 0 || here.left > window.innerWidth) return null;
+    if (!here || here.bottom < 2 || here.top > viewHeight() || here.right < 0 || here.left > viewWidth()) return null;
     var best = o, limit = Math.max(0, o - 300);
     for (var k = o - 1; k >= limit; k--) {
       var q = rectAt(k);
@@ -293,7 +298,7 @@
       waiting = { target: o.target || {} };
       var self = this, began = Date.now();
       (function check() {
-        var fits = !o.width || (Math.abs(window.innerWidth - o.width) <= 1 && Math.abs(window.innerHeight - o.height) <= 1);
+        var fits = !o.width || (Math.abs(viewWidth() - o.width) <= 1 && Math.abs(viewHeight() - o.height) <= 1);
         if (!fits && Date.now() - began < 2000) { setTimeout(check, 16); return; }
         var target = waiting.target;
         waiting = null;
@@ -344,7 +349,7 @@
       } else {
         if (dir > 0 && window.scrollY >= maxScroll() - 2) return false;
         if (dir < 0 && window.scrollY <= 2) return false;
-        window.scrollBy(0, dir * (window.innerHeight - 40));
+        window.scrollBy(0, dir * (viewHeight() - 40));
       }
       hold(-1);
       report();
@@ -360,7 +365,7 @@
     // Whether the text at an offset is on screen.
     shows: function (offset) {
       var b = rectAt(offset);
-      return !!b && b.right > 0 && b.left < window.innerWidth && b.bottom > 0 && b.top < window.innerHeight;
+      return !!b && b.right > 0 && b.left < viewWidth() && b.bottom > 0 && b.top < viewHeight();
     },
 
     selection: function () {
@@ -403,7 +408,7 @@
       if (!best) { goFraction(near); return -1; }
       wrap(best.index, best.index + best[0].length, 'folio-find', {});
       var box = rectAt(best.index);
-      if (box) goBox(box, window.innerHeight / 3);
+      if (box) goBox(box, viewHeight() / 3);
       setTimeout(function () { unwrap('mark.folio-find'); }, 2500);
       return best.index;
     },
@@ -436,7 +441,7 @@
     if (!ready) return;
     clearTimeout(timer);
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(relayout, 60);
+    resizeTimer = setTimeout(function () { if (size !== screenSize()) relayout(); else report(); }, 60);
   });
 
   // Pictures and fonts that finish loading late can move the text.
@@ -453,7 +458,7 @@
     }
     var s = window.getSelection();
     if (s && !s.isCollapsed) return;
-    post({ type: 'tap', x: ev.clientX / window.innerWidth });
+    post({ type: 'tap', x: ev.clientX / viewWidth() });
   });
 
   document.addEventListener('selectionchange', function () {

@@ -149,6 +149,32 @@ ${Array.from({ length: 40 }, (_, k) => para(k + 40)).join('')}</body></html>`;
     ok(await odd.evaluate(() => window.__log.some(m => m.type === 'opened') && window.__log.some(m => m.type === 'place')), 'opens anyway after two seconds');
     await odd.close();
   }
+  // iOS can claim the window is 980 wide for a moment while the layout stays the same. Pages must not care.
+  for (const mode of ['paged', 'scroll']) {
+    const page = await browser.newPage({ viewport: { width: 440, height: 956 } });
+    await page.setContent(html); await page.evaluate(js);
+    await page.evaluate(a => window.Folio.open(a), { css: css(mode), paged: mode === 'paged', target: {}, width: 440, height: 956 });
+    const lie = on => page.evaluate(on => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => on ? 980 : 440 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => on ? 2129 : 956 });
+      window.dispatchEvent(new Event('resize'));
+    }, on);
+    const at = () => page.evaluate(() => { const s = JSON.parse(Folio.state()); return { x: s.x, y: s.y, page: s.page, pages: s.pages }; });
+    for (const dir of [1, -1]) {
+      for (let i = 0; i < 8; i++) {
+        const before = await at();
+        await lie(i % 2 === 0);
+        if (i % 3 === 0) await page.waitForTimeout(150);
+        ok(await page.evaluate(d => window.Folio.turn(d), dir), 'turns');
+        const after = await at();
+        if (mode === 'paged') ok(after.page === before.page + dir && after.pages === before.pages && after.x === after.page * 440, `odd width, turn ${i}: ${JSON.stringify([before, after])}`);
+        else ok(Math.abs(after.y - before.y - dir * 916) <= 1, `odd height, turn ${i}: ${JSON.stringify([before, after])}`);
+        await page.waitForTimeout(i % 4 === 0 ? 120 : 0);
+        ok(JSON.stringify(await at()) === JSON.stringify(after), 'and stays');
+      }
+    }
+    await page.close();
+  }
   // A chapter with one short line, and an empty one.
   for (const body of ['<p>Short.</p>', '']) {
     const page = await browser.newPage({ viewport: { width: 402, height: 740 } });
