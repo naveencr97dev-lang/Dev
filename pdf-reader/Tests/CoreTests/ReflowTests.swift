@@ -100,6 +100,27 @@ final class ReflowTests: XCTestCase {
         XCTAssertFalse(PrintReflow.suits(pageCount: 80, samples: Array(repeating: (900, 960, 540), count: 8)), "slides")
     }
 
+    private func page(_ rows: [(Double, String)]) -> PrintedPage {
+        var at = 0, lines: [PrintedLine] = []
+        for (n, r) in rows.enumerated() {
+            lines.append(PrintedLine(text: r.1, start: at, x: r.0, y: 50 + Double(n) * 14, width: Double(r.1.count) * 5, height: 12, size: 11))
+            at += r.1.utf16.count + 1
+        }
+        return PrintedPage(index: 0, width: 432, height: 648, text: rows.map(\.1).joined(separator: "\n"), lines: lines)
+    }
+
+    func testListsAndNotes() {
+        let full = String(repeating: "word ", count: 11) + "words"   // 60 letters, the width of the column.
+        let list = page([(50, full), (50, "It ends here."), (62, "1. " + full.dropLast(3)), (80, "goes on under it."), (62, "2. " + full.dropLast(3)), (80, "and again.")]
+            + (0..<8).map { _ in (50, full) })
+        let items = blocks(PrintReflow.chapter([list], headers: []).body)
+        XCTAssertTrue(items.contains { $0.hasPrefix("1. word") && $0.hasSuffix("goes on under it.") }, "\(items)")
+        XCTAssertTrue(items.contains { $0.hasPrefix("2. word") && $0.hasSuffix("and again.") }, "\(items)")
+        // Notes: only the first line of each is at the margin.
+        let notes = page((0..<6).flatMap { n in [(50.0, "Note \(n) " + full.dropLast(7)), (75.0, "carries on, set in.")] })
+        XCTAssertEqual(blocks(PrintReflow.chapter([notes], headers: []).body).count, 6)
+    }
+
     func testOddInput() {
         XCTAssertEqual(PrintReflow.chapter([], headers: []).body, "")
         let c = PrintReflow.chapter([PrintedPage(index: 0, width: 100, height: 100, text: "a <b> & \u{1}c", lines: [

@@ -201,6 +201,8 @@ public enum PrintReflow {
         var kind: Kind
         var left, right, top: Double
         var allBold: Bool
+        /// On a page of notes or an index, where every line but an entry's first is set in.
+        var hanging: Bool
     }
 
     public static func chapter(_ pages: [PrintedPage], headers: Set<String>) -> FlowChapter {
@@ -235,11 +237,18 @@ public enum PrintReflow {
                 if let l = own.last, isHeader(l, next: own.dropLast().last, headers, body, pitch) { own.removeLast() }
             }
             let caps = mendLargeLetters(&own, body)
+            let flush = own.map { $0.x <= left + body * 0.6 }
+            // Set-in lines that carry on a sentence, and full lines at the margin that do.
+            var carried = 0, running = 0
+            for (i, l) in own.enumerated().dropFirst() where !endsSentence(own[i - 1].text) && flush[i - 1] && own[i - 1].right > right - body * 4 {
+                if flush[i] { running += 1 } else if l.size <= body * 1.1 { carried += 1 }
+            }
+            let hanging = carried >= 3 && running * 3 <= carried
             var made = own.map { l -> Line in
                 let n = max(1, l.text.trimmed.utf16.count)
                 let bold = l.styles.filter(\.bold).map(\.length).reduce(0, +) >= n * 9 / 10
                 return Line(l: l, page: p.index, kind: caps.contains(l.start) ? .text : kind(l, bold, body, left, right), left: left, right: right,
-                            top: min(1, max(0, l.y / max(1, p.height))), allBold: bold)
+                            top: min(1, max(0, l.y / max(1, p.height))), allBold: bold, hanging: hanging)
             }
             // Lines of a set-in block can look centred; real ones don't start at the same place as their neighbours.
             for i in made.indices where made[i].kind == .centered {
@@ -331,16 +340,19 @@ public enum PrintReflow {
 
     private static let bullets: Set<Character> = ["•", "●", "▪", "◦", "‣", "■", "○", "◆", "➢", "✓"]
 
+    private static func startsWithNumber(_ s: String) -> Bool { s.range(of: "^[0-9]{1,3}[.)]\\s+\\S", options: .regularExpression) != nil }
+
     private static func kind(_ l: PrintedLine, _ bold: Bool, _ body: Double, _ left: Double, _ right: Double) -> Kind {
         let text = l.text.trimmed, letters = text.filter(\.isLetter), column = max(1, right - left)
         if let c = text.first, bullets.contains(c) { return .item }
+        if l.x > left + body * 0.6, l.size < body * 1.15, startsWithNumber(text) { return .item }
         if l.size >= body * 1.15, !letters.isEmpty || isNumber(text), text.count > 2 || l.size < body * 2 || isNumber(text) {
             return .heading(l.size >= body * 1.45 ? 1 : 2)
         }
         let centered = abs((l.x + l.right) / 2 - (left + right) / 2) < column * 0.04 && l.x > left + body * 1.5 && l.right < right - body
         let short = text.count < 80 && !text.hasSuffix(".") && !text.hasSuffix(",")
         if letters.count >= 3, short {
-            if bold, l.width < column * 0.9 { return .heading(3) }
+            if bold, l.width < column * 0.9 || letters.allSatisfy(\.isUppercase) { return .heading(3) }
             if centered, letters.allSatisfy(\.isUppercase) { return .heading(3) }
         }
         if centered { return .centered }
@@ -355,6 +367,8 @@ public enum PrintReflow {
         // A large first letter.
         if samePage, a.l.text.trimmed.count <= 2, a.l.size > body * 1.8, a.l.text.trimmed.allSatisfy(\.isLetter), b.kind == .text { return true }
         if b.kind == .item { return false }
+        // "2. " after a full stop is the next one in a list, even at the margin.
+        if endsSentence(a.l.text), startsWithNumber(b.l.text.trimmed) { return false }
         if case .heading = a.kind {
             guard a.kind == b.kind, samePage, abs(a.l.size - b.l.size) < 0.8 else { return false }
             return dy > 0 && dy < size * 1.9 && a.allBold == b.allBold
@@ -376,6 +390,7 @@ public enum PrintReflow {
         // Indented, when the line before wasn't.
         let ax = a.l.x - a.left, bx = b.l.x - b.left
         if block[0].kind == .item { return true }
+        if a.hanging, b.hanging { return bx > body * 0.6 }
         if bx > ax + body * 0.6 { return false }
         // Two indented lines in a row: only the first line of a paragraph is indented, so the second starts a new one.
         if bx > body * 0.6, block.count == 1, endsSentence(a.l.text) { return false }
@@ -423,7 +438,7 @@ public enum PrintReflow {
                         gap = ""
                         if next.first?.isLowercase == true, !isCompound(l.text.trimmed, next) { to -= 1 }
                     } else if last == 0x2014 || next.first == "\u{2014}" { gap = "" }
-                    if to - from <= 2, l.size > lines[i + 1].0.size * 1.6 { gap = "" }
+                    if to - from <= 2, l.size > lines[i + 1].0.size * 1.6 { gap = lines[i + 1].0.x - l.right > l.size * 0.12 ? " " : "" }
                 }
                 var run = from
                 while run < to {

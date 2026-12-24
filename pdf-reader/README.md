@@ -7,9 +7,13 @@ no third-party libraries.
 
 - **Add books:** from Files (one or many), by sharing from Safari or another app, or from a direct
   link. The real file type is checked, duplicates are spotted, and copy-protected books are refused.
-- **Library:** covers, search, sorting, collections, finished books, and Recently Deleted (30 days).
+- **Library:** covers, search, sorting, folders by subject (a book can be in several), finished books, and Recently Deleted (30 days).
 - **Read:** pages or scrolling, page colours, contents, go to page, search, bookmarks, page lock, and
   a Back button after every jump. EPUB: font, size, spacing, margins. PDF: trim margins, passwords.
+- **PDFs as text:** a PDF of 40 pages or more that is mostly words opens as flowing text, laid out for the screen like
+  an EPUB. Paragraphs are put back together, page headers and numbers left out, and pictures kept. The original pages are
+  one tap away (Aa), with the same place, bookmarks and highlights. Tables and complex layouts read best as original pages.
+- **Marks saved in a PDF by other apps** aren't shown. Only your own highlights are, and the file isn't changed.
 - **Repair broken text:** EPUBs converted from print often have a paragraph for every line, with page numbers
   and headers in the text. Folio joins the lines and hides the rest as you read. Sound books aren't touched,
   and it can be turned off per book.
@@ -41,7 +45,7 @@ Application Support/Folio/
 | Path | What |
 |---|---|
 | `Sources/Core/` | Foundation only: book model, storage and backup (`Shelf`), EPUB and ZIP readers, search, styles |
-| `Sources/App/` | `Library` (app state), `Reader` with `PDFReader` and `EPUBReader`, screens in `Views/` |
+| `Sources/App/` | `Library` (app state), `Reader` with `PDFReader`, `EPUBReader` and `PDFTextReader` (a PDF laid out again by Core's `PrintReflow`), screens in `Views/` |
 | `Resources/reader.js` | Runs inside EPUB chapters: pages, places, highlights |
 | `Resources/tidy.js` | Repairs broken EPUB text on screen, without changing any of it, so places stay exact |
 | `Tests/CoreTests` | Engine tests, run anywhere |
@@ -67,5 +71,4 @@ with Signulous. Keep the same bundle ID when updating, or iOS treats it as a new
 
 ## Not done yet
 
-iCloud sync between devices, time left in chapter, text recognition for scanned PDFs, read aloud,
-PDF text reflow.
+iCloud sync between devices, time left in chapter, text recognition for scanned PDFs, read aloud.
