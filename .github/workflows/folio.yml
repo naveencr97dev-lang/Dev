@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 
+# Runs for different commits go side by side, so a push doesn't throw away tests that are nearly done.
 concurrency:
-  group: folio-${{ github.ref }}
+  group: folio-${{ github.sha }}
   cancel-in-progress: true
 
 defaults:
