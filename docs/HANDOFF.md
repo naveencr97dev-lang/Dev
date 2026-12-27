@@ -222,3 +222,10 @@ The full backlog is in `docs/ARCHITECTURE.md` §4.
 5. **M7:** ODIs and the ODI World Cup (needs an N-over engine option).
 6. **Before any public release:** the real StoreKit store (`StoreConfig.testerStore` off),
    fictional player names (licensing), and the market always-open setting off by default.
+
+### Saved for the next project
+
+- **iptv-org/iptv** ([listing](https://www.opensourcealternatives.to/item/iptv),
+  [GitHub](https://github.com/iptv-org/iptv), Unlicense): community database of publicly available TV
+  channels as M3U playlists, with programme guide data. The user asked on 2026-12-27 to remember it for
+  the next project. What to build with it isn't decided yet: ask.
