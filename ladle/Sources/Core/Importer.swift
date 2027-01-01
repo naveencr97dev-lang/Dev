@@ -225,9 +225,9 @@ public enum Importer {
 
     private static func heading(_ line: String) -> (Part, rest: String)? {
         let t = line.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
-        for (part, words) in [(Part.ingredients, ["ingredients", "ingredient", "you will need", "you'll need", "what you need", "what you'll need", "shopping list"]),
-                              (.steps, ["instructions", "instruction", "directions", "direction", "method", "preparation", "steps", "how to make it", "how to make", "how to", "procedure", "recipe steps"]),
-                              (.notes, ["notes", "note", "tips", "tip", "recipe notes", "nutrition", "macros", "nutrition facts"])] {
+        for (part, words) in [(Part.ingredients, ["ingredients", "ingredient", "you will need", "you'll need", "what you need", "what you'll need", "shopping list", "suroviny", "ingredience", "potřebujeme", "zutaten", "ingrédients", "ingredientes", "ingredienti"]),
+                              (.steps, ["instructions", "instruction", "directions", "direction", "method", "preparation", "steps", "how to make it", "how to make", "how to", "procedure", "recipe steps", "postup", "postup přípravy", "příprava", "zubereitung", "préparation", "preparación", "elaboración", "preparazione", "procedimento"]),
+                              (.notes, ["notes", "note", "tips", "tip", "recipe notes", "nutrition", "macros", "nutrition facts", "poznámka", "poznámky", "tip na závěr"])] {
             for w in words {
                 if t == w { return (part, "") }
                 // "Ingredients (serves 4)", "Ingredients: 2 eggs, flour"
@@ -242,6 +242,8 @@ public enum Importer {
 
     static func looksLikeIngredient(_ s: String) -> Bool {
         guard s.count < 110 else { return false }
+        // "1. Brown beef with onion" is a step; "1. 2 eggs" isn't.
+        if let r = s.range(of: "^\\d{1,2}[.)]\\s+(?=\\p{L})", options: .regularExpression), s[r.upperBound...].split(separator: " ").count > 3 { return false }
         let i = Ingredient(s)
         guard let a = i.amount, !i.name.isEmpty else { return false }
         // "10 minutes later" and "350 degrees" aren't food.
@@ -251,7 +253,7 @@ public enum Importer {
 
     private static let verbs: Set<String> = ["add", "mix", "stir", "bake", "cook", "heat", "preheat", "combine", "whisk", "pour", "place", "put", "serve", "chop", "slice", "cut", "boil", "simmer", "fry", "roast", "drain", "season",
                                              "remove", "fold", "blend", "melt", "bring", "cover", "let", "leave", "transfer", "sprinkle", "toss", "spread", "roll", "knead", "grill", "marinate", "rinse", "wash", "beat", "in", "once", "when",
-                                             "then", "meanwhile", "set", "make", "repeat", "garnish", "top", "prepare", "line", "grease", "turn", "reduce", "allow", "divide", "use", "start", "first", "finally", "next", "sear", "saute", "take", "crack", "using"]
+                                             "then", "meanwhile", "set", "make", "repeat", "garnish", "top", "prepare", "line", "grease", "turn", "reduce", "allow", "divide", "use", "start", "first", "finally", "next", "sear", "saute", "take", "crack", "using", "rub", "press", "brown", "soften", "warm", "toast", "steam", "peel", "grate", "mash", "drizzle", "assemble", "enjoy", "shape", "dip", "coat", "strain", "cool", "chill", "freeze", "rest", "soak", "stuff", "wrap", "flip", "arrange", "layer", "brush", "dissolve", "sift", "cream", "scoop", "drop", "after", "while", "if", "microwave", "deglaze", "broil", "poach", "crush"]
 
     static func looksLikeStep(_ s: String) -> Bool {
         let bare = unnumbered(s), first = Food.words(bare).first ?? ""
@@ -279,7 +281,7 @@ public enum Importer {
                 }
                 continue
             }
-            if facts(&r, line, &saidServings) { continue }
+            if facts(&r, line, &saidServings) || nutrition(&r, line) { continue }
             switch part {
             case .ingredients:
                 // Without a "Method" heading, the first long instruction starts the steps.
@@ -296,12 +298,15 @@ public enum Importer {
             case .intro:
                 if looksLikeIngredient(line) { r.ingredients.append(Line(line)) }
                 else if !r.ingredients.isEmpty, subheading(line) { r.ingredients.append(Line(bare(line), heading: true)) }
-                else if r.ingredients.count > 1, looksLikeStep(line) { part = .steps; r.steps.append(Line(unnumbered(line))) }
+                else if r.ingredients.count > 1, looksLikeStep(line) || (line.split(separator: " ").count > 3 && Ingredient(line).amount == nil) { part = .steps; r.steps.append(Line(unnumbered(line))) }
                 // Under a list without headings, short food words are ingredients too: "Salt and pepper".
                 else if r.ingredients.count > 1, line.count < 40, Food.find(line) != nil { r.ingredients.append(Line(line)) }
-                else { intro.append(line) }
+                else if r.ingredients.isEmpty { intro.append(line) }
+                // What can't be placed is kept where the cook will see it.
+                else { notes.append(line) }
             }
         }
+        if r.ingredients.isEmpty, r.steps.isEmpty, let all = lines.nilIfNone?.joined(separator: " ") { sentence(all, &r, &intro) }
         // A heading with nothing under it is an ordinary line.
         r.ingredients = r.ingredients.enumerated().map { n, l in l.isHeading && n == r.ingredients.count - 1 ? Line(l.text) : l }
         guard !r.ingredients.isEmpty || (sawHeading && !r.steps.isEmpty) else { return nil }
@@ -309,6 +314,34 @@ public enum Importer {
         r.title = title(intro.first ?? "")
         r.notes = notes.joined(separator: "\n")
         return Found(recipe: r, image: nil, isExact: false, servingsGuessed: !saidServings)
+    }
+
+    /// "Feta pasta 1 block feta, 2 pints tomatoes, basil. Bake at 400F…": everything in one breath.
+    private static func sentence(_ s: String, _ r: inout Recipe, _ intro: inout [String]) {
+        let parts = s.replacingOccurrences(of: "([.!?]+)\\s+(?=\\p{Lu})", with: "$1\n", options: .regularExpression).components(separatedBy: "\n")
+        guard let n = parts.firstIndex(where: { p in let c = p.components(separatedBy: ","); return c.count > 2 && c.dropFirst().filter { Ingredient($0).amount != nil }.count * 2 >= c.count - 1 }) else { return }
+        var list = parts[n].components(separatedBy: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " .!")) }.filter { !$0.isEmpty }
+        // The first entry still has the dish's name in front of its amount.
+        if let cut = list[0].range(of: "(?<=\\s)[\\d½¼¾⅓⅔]", options: .regularExpression) {
+            let name = String(list[0][..<cut.lowerBound]).trimmed
+            list[0] = String(list[0][cut.lowerBound...])
+            intro = [parts[..<n].first ?? name]
+        }
+        if let last = list.last, last.lowercased().hasPrefix("and ") { list[list.count - 1] = String(last.dropFirst(4)) }
+        r.ingredients = list.map { Line($0) }
+        r.steps = parts[(n + 1)...].map { unnumbered($0) }.filter { !$0.isEmpty }.map { Line($0) }
+    }
+
+    /// "520 cals | 45P 52C 12F per serving"
+    private static func nutrition(_ r: inout Recipe, _ line: String) -> Bool {
+        func n(_ p: String) -> Double? { first(p, line).flatMap(Double.init) }
+        guard line.count < 100, let k = n("(\\d{2,4})\\s*(?:k?cals?|calories)\\b") ?? n("(?:k?cals?|calories)\\s*:?\\s*(\\d{2,4})"),
+              let p = n("(\\d{1,3})\\s*g?\\s*(?:p|protein)\\b") ?? n("protein\\s*:?\\s*(\\d{1,3})"), let c = n("(\\d{1,3})\\s*g?\\s*(?:c|carbs?)\\b") ?? n("carbs?\\s*:?\\s*(\\d{1,3})"),
+              let f = n("(\\d{1,3})\\s*g?\\s*(?:f|fats?)\\b") ?? n("fats?\\s*:?\\s*(\\d{1,3})") else { return false }
+        // Only if the figures fit each other.
+        guard abs(p * 4 + c * 4 + f * 9 - k) < k * 0.25 else { return false }
+        r.published = Nutrition(kcal: k, protein: p, carbs: c, fat: f)
+        return true
     }
 
     static func title(_ s: String) -> String {
@@ -337,7 +370,7 @@ public enum Importer {
     @discardableResult
     private static func facts(_ r: inout Recipe, _ line: String, _ saidServings: inout Bool) -> Bool {
         var hit = false
-        if let n = first("(?:serves|servings|serving|makes|yields?|portions)\\s*:?\\s*(?:about\\s*)?(\\d{1,3})", line) ?? first("(\\d{1,2})(?:\\s?-\\s?\\d+)?\\s+(?:servings|portions|people)\\b", line), let v = Double(n), v > 0 {
+        if let n = first("(?:serves|servings|serving|makes|yields?|portions|porce|porcí|portionen|raciones)\\s*:?\\s*(?:about\\s*)?(\\d{1,3})", line) ?? first("(\\d{1,2})(?:\\s?-\\s?\\d+)?\\s+(?:servings|portions|people|porce|porcí|osoby|osob)\\b", line), let v = Double(n), v > 0 {
             r.servings = v
             saidServings = true
             hit = true

@@ -40,8 +40,17 @@ final class AmountTests: XCTestCase {
         XCTAssertEqual(show("1 cup milk", 1.0 / 3), "⅓ cup milk")
         XCTAssertEqual(show("1 tbsp honey", 0.5), "1½ tsp honey")
         XCTAssertEqual(show("750g beef mince", 2), "1.5 kg beef mince")
-        XCTAssertEqual(show("2 eggs", 0.5), "1 eggs")
+        XCTAssertEqual(show("2 eggs", 0.5), "1 egg")
         XCTAssertEqual(show("3/4 cup flour", 1), "3/4 cup flour", "unscaled lines stay as written")
+    }
+
+    func testWordsFollowTheAmount() {
+        XCTAssertEqual(show("1 large onion, diced", 3), "3 large onions, diced")
+        XCTAssertEqual(show("1 avocado", 2), "2 avocados")
+        XCTAssertEqual(show("1 tomato", 2), "2 tomatoes")
+        XCTAssertEqual(show("2 ripe tomatoes", 0.5), "1 ripe tomato")
+        XCTAssertEqual(show("Juice of 1 lime", 3), "Juice of 3 limes")
+        XCTAssertEqual(show("2-3 tbsp chili powder", 3), "6–9 tbsp chili powder")
     }
 
     func testConverting() {
@@ -157,6 +166,40 @@ final class ImportTests: XCTestCase {
         let f = try XCTUnwrap(Importer.text("Easy pancakes! Ingredients: 1 cup flour, 2 eggs, 1 cup milk, pinch of salt Method: 1. Whisk everything together. 2. Fry for 2 minutes each side. #pancakes"))
         XCTAssertEqual(f.recipe.ingredients.map(\.text), ["1 cup flour", "2 eggs", "1 cup milk", "pinch of salt"])
         XCTAssertEqual(f.recipe.steps.count, 2)
+    }
+
+    /// Every line of the source ends up somewhere the cook can see it.
+    func testNoLineIsLost() throws {
+        let r = try XCTUnwrap(Importer.text("Gran's Shortbread\n8 oz plain flour\n4oz caster sugar\n8oz butter\npinch salt\nRub butter into flour, sugar & salt. Press into tin.\nBake 300F 45-50 mins till pale gold.\nCut while warm.")).recipe
+        XCTAssertEqual(r.ingredients.count, 4)
+        XCTAssertEqual(r.steps.map(\.text), ["Rub butter into flour, sugar & salt. Press into tin.", "Bake 300F 45-50 mins till pale gold.", "Cut while warm."])
+        let n = try XCTUnwrap(Importer.text("Chili\n2 lbs. ground beef\n1 large onion, diced\n1. Brown beef with onion over medium heat, about 8 minutes.\n2. Simmer, covered, 1 hour.")).recipe
+        XCTAssertEqual([n.ingredients.count, n.steps.count], [2, 2])
+    }
+
+    func testOneBreath() throws {
+        let r = try XCTUnwrap(Importer.text("Viral feta pasta 🍝 1 block feta, 2 pints cherry tomatoes, 1/2 cup olive oil, 8 oz pasta, 3 garlic cloves, basil. Bake feta & tomatoes at 400F for 30 min then mix with pasta!! #fetapasta #fyp")).recipe
+        XCTAssertEqual(r.title, "Viral feta pasta")
+        XCTAssertEqual(r.ingredients.map(\.text), ["1 block feta", "2 pints cherry tomatoes", "1/2 cup olive oil", "8 oz pasta", "3 garlic cloves", "basil"])
+        XCTAssertEqual(r.steps.count, 1)
+    }
+
+    func testCaptionNutrition() throws {
+        let r = try XCTUnwrap(Importer.text("Bowl\nIngredients:\n500g chicken breast\n200g rice\nMethod:\nCook rice.\n520 cals | 45P 52C 12F per serving")).recipe
+        XCTAssertEqual(r.published, Nutrition(kcal: 520, protein: 45, carbs: 52, fat: 12))
+        XCTAssertEqual(r.steps.count, 1)
+    }
+
+    func testCzech() throws {
+        let f = try XCTUnwrap(Importer.text("Bramborák\nPro 4 osoby\nSuroviny:\n1 kg brambor\n2 vejce\n10 dkg hladké mouky\n3 stroužky česneku\n1 lžíce majoránky\nsůl, pepř\nPostup:\nBrambory oloupeme a nastrouháme.\nPřidáme vejce, mouku, česnek a koření.\nSmažíme na oleji 4 minuty z každé strany.")), r = f.recipe
+        XCTAssertEqual(r.ingredients.count, 6)
+        XCTAssertEqual(r.steps.count, 3)
+        XCTAssertFalse(f.servingsGuessed)
+        XCTAssertEqual(r.estimate.missed, [])
+        XCTAssertEqual(r.estimate.perServing.kcal, 320, accuracy: 60)
+        XCTAssertEqual(Ingredient("3 stroužky česneku").amount, Amount(3, .clove))
+        XCTAssertEqual(Measures.timers("Smažíme 4 minuty, pečeme 1 hodinu").map(\.seconds), [240, 3600])
+        XCTAssertEqual(Groceries.items([GroceryLine("10 dkg hladké mouky"), GroceryLine("200 g hladké mouky")]).map(\.amount), ["300 g"])
     }
 
     func testSocialPages() throws {

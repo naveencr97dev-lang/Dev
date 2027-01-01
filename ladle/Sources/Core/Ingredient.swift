@@ -10,6 +10,8 @@ public struct Ingredient: Hashable, Sendable {
     public var pack: String?
     /// "1 cup plus 2 tbsp": the 2 tbsp.
     public var extra: Amount?
+    /// Words before the amount: "Juice of" in "Juice of 1 lime".
+    public var before = ""
     /// A bracket before the name: "(packed) brown sugar".
     public var lead = ""
     public var name: String
@@ -24,6 +26,10 @@ public struct Ingredient: Hashable, Sendable {
         let text = Self.clean(line)
         raw = text
         var rest = Substring(text)
+        for opening in ["juice and zest of ", "zest and juice of ", "juice of ", "zest of ", "juice from ", "zest from "] where text.lowercased().hasPrefix(opening) {
+            var r = text.dropFirst(opening.count)
+            if case let start = r, Self.amount(&r) != nil { before = String(text.prefix(opening.count)); rest = start }
+        }
         var first = Self.amount(&rest)
         // "about", "a" and "an" in front.
         if first == nil {
@@ -249,7 +255,23 @@ public struct Ingredient: Hashable, Sendable {
             if let u = amount.unit, u.size == nil { head = Amount(amount.low * f, nil, high: amount.high.map { $0 * f }).text + " (" + pack + ") " + u.name(for: amount.low * f) }
             else { head += " (" + pack + ")" }
         }
-        return (head, Measures.scale(lead, by: f) + name + joined(Measures.scale(note, by: f)))
+        return (before + head, Measures.scale(lead, by: f) + inflected(f) + joined(Measures.scale(note, by: f)))
+    }
+
+    /// "1 large onion" times three is "3 large onions".
+    private func inflected(_ f: Double) -> String {
+        guard let amount, amount.unit == nil, pack == nil, let food, let word = name.split(separator: " ").last.map(String.init), word.allSatisfy(\.isLetter) else { return name }
+        let was = (amount.high ?? amount.low) > 1, now = (amount.high ?? amount.low) * f > 1.01, one = Food.singular(word.lowercased())
+        guard was != now, food.names.contains(where: { Food.words($0).last == one }) else { return name }
+        let front = String(name.dropLast(word.count))
+        if was {
+            // Keeps the cook's capitals: "Ripe Tomatoes" becomes "Ripe Tomato".
+            return word.lowercased().hasSuffix("ies") && one.hasSuffix("y") ? front + word.dropLast(3) + "y" : front + word.prefix(one.count)
+        }
+        if one != word.lowercased() { return name }
+        if one.hasSuffix("y"), let c = one.dropLast().last, !"aeiou".contains(c) { return front + word.dropLast() + "ies" }
+        let es = one != "avocado" && ["o", "ch", "sh"].contains(where: one.hasSuffix)
+        return front + word + (es ? "es" : "s")
     }
 
     private func joined(_ note: String) -> String { note.isEmpty || ",;".contains(note.first!) ? note : " " + note.trimmed }
@@ -266,7 +288,7 @@ public struct Ingredient: Hashable, Sendable {
         if let b = amount.base { return food.map { $0.density * (b + (extra?.base ?? 0)) } }
         guard let food else { return nil }
         switch amount.unit {
-        case nil, .piece, .fillet, .head, .clove, .slice, .stalk, .stick, .bunch, .can, .jar, .packet, .sheet, .cube:
+        case nil, .piece, .fillet, .head, .clove, .slice, .stalk, .stick, .bunch, .can, .jar, .packet, .sheet, .cube, .block:
             return food.weight(of: amount.unit).map { $0 * many }
         case .pinch, .dash: return 0.4 * many
         case .sprig: return 1 * many
@@ -283,6 +305,8 @@ extension Amount {
         guard let u = unit, !spoonsOnly || u == .tsp else { return self }
         let t = tidy()
         switch u {
+        // "6–9 tbsp" is easier than "⅜–⅝ cup".
+        case .tbsp where high != nil: return self
         case .tsp where low >= 3, .tbsp where low >= 4, .g where low >= 1000, .ml where low >= 1000, .oz where low >= 16: return t
         case .cup where low < 0.24, .tbsp where low < 0.9, .kg where low < 1, .l where low < 1, .lb where low < 0.24: return t
         default: return self
@@ -345,7 +369,7 @@ public enum Measures {
 
     public struct Timer: Hashable, Sendable { public var seconds: Int; public var label: String }
 
-    private static let time = try! NSRegularExpression(pattern: "(\\d+(?:\\.\\d+)?|½)(?:\\s?(?:to|-|–)\\s?(\\d+(?:\\.\\d+)?))?[\\s-]?(hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b(?:\\s(?:and\\s)?(\\d+)\\s?(?:minutes?|mins?))?", options: .caseInsensitive)
+    private static let time = try! NSRegularExpression(pattern: "(\\d+(?:\\.\\d+)?|½)(?:\\s?(?:to|-|–)\\s?(\\d+(?:\\.\\d+)?))?[\\s-]?(hours?|hrs?|hodin[auy]?|hod|minutes?|mins?|minut[auy]?|seconds?|secs?|sekund[auy]?)\\b(?:\\s(?:and\\s)?(\\d+)\\s?(?:minutes?|mins?))?", options: .caseInsensitive)
 
     /// Times in a step, each of which can be started as a timer. A range uses its shorter end.
     public static func timers(_ text: String) -> [Timer] {

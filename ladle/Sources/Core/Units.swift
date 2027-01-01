@@ -4,8 +4,8 @@ public enum UnitSystem: String, Codable, CaseIterable, Sendable { case original,
 
 public enum Unit: String, Codable, CaseIterable, Sendable {
     case tsp, tbsp, cup, flOz, pint, quart, gallon, ml, cl, dl, l
-    case g, kg, oz, lb
-    case clove, can, jar, packet, slice, stick, bunch, sprig, stalk, head, pinch, dash, handful, sheet, fillet, knob, cube, piece
+    case g, dkg, kg, oz, lb
+    case clove, can, jar, packet, slice, stick, bunch, sprig, stalk, head, pinch, dash, handful, sheet, fillet, knob, cube, block, piece
 
     public enum Kind: Sendable { case volume, mass, count }
 
@@ -15,7 +15,7 @@ public enum Unit: String, Codable, CaseIterable, Sendable {
         case .tsp: return 4.929; case .tbsp: return 14.787; case .cup: return 236.588; case .flOz: return 29.574
         case .pint: return 473.176; case .quart: return 946.353; case .gallon: return 3785.41
         case .ml: return 1; case .cl: return 10; case .dl: return 100; case .l: return 1000
-        case .g: return 1; case .kg: return 1000; case .oz: return 28.3495; case .lb: return 453.592
+        case .g: return 1; case .dkg: return 10; case .kg: return 1000; case .oz: return 28.3495; case .lb: return 453.592
         default: return nil
         }
     }
@@ -23,25 +23,25 @@ public enum Unit: String, Codable, CaseIterable, Sendable {
     public var kind: Kind {
         switch self {
         case .tsp, .tbsp, .cup, .flOz, .pint, .quart, .gallon, .ml, .cl, .dl, .l: return .volume
-        case .g, .kg, .oz, .lb: return .mass
+        case .g, .dkg, .kg, .oz, .lb: return .mass
         default: return .count
         }
     }
 
-    var isMetric: Bool { [.ml, .cl, .dl, .l, .g, .kg].contains(self) }
+    var isMetric: Bool { [.ml, .cl, .dl, .l, .g, .dkg, .kg].contains(self) }
 
     static let names: [String: Unit] = {
         let all: [(Unit, String)] = [
-            (.tsp, "tsp tsps teaspoon teaspoons ts"), (.tbsp, "tbsp tbsps tbs tbl tablespoon tablespoons"), (.cup, "cup cups c"),
+            (.tsp, "tsp tsps teaspoon teaspoons ts lzicka lzicky lzicek lzicku"), (.tbsp, "tbsp tbsps tbs tbl tablespoon tablespoons lzice lzic lzici pl"), (.cup, "cup cups c hrnek hrnku hrnky sklenice"),
             (.flOz, "floz"), (.pint, "pint pints pt"), (.quart, "quart quarts qt"), (.gallon, "gallon gallons gal"),
             (.ml, "ml mls milliliter milliliters millilitre millilitres cc"), (.cl, "cl"), (.dl, "dl deciliter decilitre"),
-            (.l, "l liter liters litre litres ltr"), (.g, "g gr gram grams gms gm"), (.kg, "kg kgs kilo kilos kilogram kilograms"),
-            (.oz, "oz ounce ounces"), (.lb, "lb lbs pound pounds"), (.clove, "clove cloves"), (.can, "can cans tin tins"),
-            (.jar, "jar jars"), (.packet, "packet packets pack packs package packages pkg sachet sachets bag bags box boxes"),
-            (.slice, "slice slices rasher rashers"), (.stick, "stick sticks"), (.bunch, "bunch bunches"), (.sprig, "sprig sprigs"),
-            (.stalk, "stalk stalks rib ribs"), (.head, "head heads"), (.pinch, "pinch pinches"), (.dash, "dash dashes splash drizzle"),
-            (.handful, "handful handfuls"), (.sheet, "sheet sheets"), (.fillet, "fillet fillets filet filets"), (.knob, "knob knobs"),
-            (.cube, "cube cubes"), (.piece, "piece pieces pc pcs"),
+            (.l, "l liter liters litre litres ltr litr litru litry"), (.g, "g gr gram grams gms gm gramu gramy"), (.dkg, "dkg dag deka"), (.kg, "kg kgs kilo kilos kilogram kilograms"),
+            (.oz, "oz ounce ounces"), (.lb, "lb lbs pound pounds"), (.clove, "clove cloves strouzek strouzky strouzku"), (.can, "can cans tin tins plechovka plechovky konzerva"),
+            (.jar, "jar jars"), (.packet, "packet packets pack packs package packages pkg sachet sachets bag bags box boxes balicek balicky balicku prasek baleni sacek"),
+            (.slice, "slice slices rasher rashers platek platky platku"), (.stick, "stick sticks"), (.bunch, "bunch bunches svazek svazku"), (.sprig, "sprig sprigs snitka snitky"),
+            (.stalk, "stalk stalks rib ribs"), (.head, "head heads"), (.pinch, "pinch pinches spetka spetku spetky"), (.dash, "dash dashes splash drizzle"),
+            (.handful, "handful handfuls hrst hrsti"), (.sheet, "sheet sheets"), (.fillet, "fillet fillets filet filets"), (.knob, "knob knobs"),
+            (.cube, "cube cubes"), (.block, "block blocks"), (.piece, "piece pieces pc pcs ks kus kusy kusu"),
         ]
         var out: [String: Unit] = [:]
         for (u, words) in all { for w in words.split(separator: " ") { out[String(w)] = u } }
@@ -53,16 +53,17 @@ public enum Unit: String, Codable, CaseIterable, Sendable {
         let w = word.trimmingCharacters(in: CharacterSet(charactersIn: ".,"))
         if w == "T" { self = .tbsp; return }
         if w == "t" { self = .tsp; return }
-        guard let u = Self.names[w.lowercased()] else { return nil }
+        // "lžíce" and "lzice" are the same word.
+        guard let u = Self.names[w.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US")).lowercased()] else { return nil }
         self = u
     }
 
     public func name(for amount: Double) -> String {
         let many = amount > 1.0001
         switch self {
-        case .tsp, .tbsp, .ml, .cl, .dl, .l, .g, .kg, .oz, .lb: return rawValue
+        case .tsp, .tbsp, .ml, .cl, .dl, .l, .g, .dkg, .kg, .oz, .lb: return rawValue
         case .flOz: return "fl oz"
-        case .cup, .pint, .quart, .gallon, .clove, .can, .jar, .packet, .slice, .stick, .sprig, .stalk, .head, .handful, .sheet, .fillet, .knob, .cube, .piece:
+        case .cup, .pint, .quart, .gallon, .clove, .can, .jar, .packet, .slice, .stick, .sprig, .stalk, .head, .handful, .sheet, .fillet, .knob, .cube, .block, .piece:
             return rawValue + (many ? "s" : "")
         case .bunch, .pinch, .dash: return rawValue + (many ? "es" : "")
         }
@@ -88,7 +89,7 @@ public struct Amount: Codable, Hashable, Sendable {
         func to(_ v: Unit) -> Amount { Amount(low * size / v.size!, v, high: high.map { $0 * size / v.size! }) }
         let b = low * size * 1.0005
         switch u {
-        case .g, .kg: return to(b >= 1000 ? .kg : .g)
+        case .g, .dkg, .kg: return to(b >= 1000 ? .kg : .g)
         case .ml, .cl, .dl, .l: return to(b >= 1000 ? .l : .ml)
         case .oz, .lb: return to(b >= 453.5 ? .lb : .oz)
         case .tsp, .tbsp, .cup:
@@ -114,11 +115,13 @@ public struct Amount: Codable, Hashable, Sendable {
             let fits = [0, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75, 1]
             if low >= 4 || fits.contains(where: { abs(low - low.rounded(.down) - $0) < 0.03 }) { return nil }
             // The cup measure that leaves the roundest number of spoons.
-            let whole = (low + 0.01).rounded(.down)
-            let main = [0, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75].map { whole + $0 }.filter { $0 > 0 && $0 < low }.min { a, b in
-                func miss(_ m: Double) -> Double { let s = (low - m) * 16; return abs(s - s.rounded()) * 4 + s * 0.05 }
-                return miss(a) < miss(b)
-            } ?? 0
+            let whole = (low + 0.01).rounded(.down), parts: [Double] = [0, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75]
+            var main = 0.0, least = Double.infinity
+            for part in parts where whole + part > 0 && whole + part < low {
+                let spoons = (low - whole - part) * 16
+                let miss = abs(spoons - spoons.rounded()) * 4 + spoons * 0.05
+                if miss < least { least = miss; main = whole + part }
+            }
             let rest = ((low - main) * 16).rounded()
             return main > 0 && rest >= 1 ? Amount(main, .cup).text + " + " + Amount(rest, .tbsp).text : nil
         case .tbsp?:
