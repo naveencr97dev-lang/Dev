@@ -28,8 +28,10 @@ final class TourTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: s), "\(e)", line: line)
         return e
     }
-    private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch } // iOS 18 writes headings in capitals
     private func button(_ part: String) -> XCUIElement { app.buttons.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    /// By position: on iOS 18 a test can't tap a menu in the top bar directly.
+    private func more() { see(app.buttons["More"].firstMatch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     private func open(_ recipe: String) { see(app.buttons["recipe " + recipe]).tap() }
     private func scrollTo(_ e: XCUIElement) { for _ in 0..<8 where !e.isHittable { app.swipeUp(velocity: .slow) }; XCTAssertTrue(e.isHittable, "\(e)") }
 
@@ -99,7 +101,7 @@ final class TourTests: XCTestCase {
         app.tabBars.buttons["Meal plan"].tap()
         see(text("Red lentil soup"))
         shot("21-plan")
-        app.buttons["More"].tap()
+        more()
         see(app.buttons["Add this week to groceries"]).tap()
         app.tabBars.buttons["Groceries"].tap()
         see(text("Carrots"))
@@ -132,7 +134,7 @@ final class TourTests: XCTestCase {
     func testEditBooksSettingsDark() {
         start()
         open("Lemon chicken with potatoes")
-        see(app.buttons["More"]).tap()
+        more()
         see(app.buttons["Edit"]).tap()
         see(app.descendants(matching: .any)["ingredients"].firstMatch)
         shot("40-edit")
