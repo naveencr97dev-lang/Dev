@@ -1,0 +1,68 @@
+# Ladle (ladle/): engine tests, the real app on iPhone simulators, and an unsigned IPA, all at once.
+# The IPA and screenshots are attached to the run. Free on a public repository.
+name: Ladle
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ladle/**', '.github/workflows/ladle.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ladle-${{ github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ladle
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+
+  ipa:
+    # Needs Xcode 26: without it the app builds, but leaves out Apple's on-device model.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ci.sh project
+      - run: tools/ci.sh ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ladle-unsigned-ipa
+          path: ladle/build/Ladle-unsigned.ipa
+
+  test:
+    name: ${{ matrix.tests }} on ${{ matrix.mac }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The newest iOS, as on the phone, and iOS 18 on an older Mac.
+        mac: [macos-latest, macos-15-intel]
+        tests: [LadleTests, LadleUITests]
+        exclude:
+          - { mac: macos-15-intel, tests: LadleTests }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ci.sh project
+      - run: tools/ci.sh test ${{ matrix.tests }}
+      - name: Export screenshots
+        if: ${{ !cancelled() }}
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/${{ matrix.tests }}.xcresult" --output-path "$RUNNER_TEMP/shots" || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots-${{ matrix.tests }}-${{ matrix.mac }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+          if-no-files-found: ignore

@@ -470,7 +470,8 @@ final class ReaderTests: XCTestCase {
         var last = -1
         for n in 0..<400 {
             let before = (r.section, r.page)
-            if r.section == 3, r.page == r.pages - 1 { break }
+            // Right after a chapter change the page numbers are still the old chapter's, so look at the place too.
+            if r.section == 3, r.page == r.pages - 1, r.chapter == "Chapter 4" { break }
             r.turn(1)
             try await wait("turn \(n)") { (r.section, r.page) != before && !r.isLoading }
             XCTAssertGreaterThanOrEqual(r.place.section, last, "Wrong turn at \(n)")

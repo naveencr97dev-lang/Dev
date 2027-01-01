@@ -74,3 +74,26 @@ workflows:
           tools/ci.sh test FolioTests
     artifacts:
       - pdf-reader/build/Folio-unsigned.ipa
+
+  # Ladle (ladle/). Same steps as .github/workflows/ladle.yml, for when GitHub has no free Mac.
+  # Start new build -> branch claude/eager-mayer-s1m8nd -> workflow "Ladle unsigned IPA".
+  ladle-unsigned:
+    name: Ladle unsigned IPA
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        RUNNER_TEMP: /tmp/ladle
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          mkdir -p "$RUNNER_TEMP"
+          cd "$CM_BUILD_DIR/ladle"
+          tools/ci.sh project
+
+      - name: Build unsigned IPA
+        script: |
+          cd "$CM_BUILD_DIR/ladle"
+          tools/ci.sh ipa
+    artifacts:
+      - ladle/build/Ladle-unsigned.ipa
