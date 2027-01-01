@@ -205,6 +205,14 @@ public enum Groceries {
                                             "boneless", "skinless", "extra", "cooked", "toasted", "optional", "of", "the", "heaped", "packed", "lightly", "firmly", "each", "about", "plus",
                                             "ground", "dried", "unsalted", "salted", "halved", "quartered", "trimmed", "beaten", "big", "firm", "whole"]
 
+    /// "basil leaf" as it may be written in a recipe: "basil leaves".
+    private static func plurals(_ name: String) -> [String] {
+        var all: [String] = [name + "es", name + "s"]
+        if name.hasSuffix("leaf") { all.insert(String(name.dropLast()) + "ves", at: 0) }
+        if name.hasSuffix("y") { all.append(String(name.dropLast()) + "ies") }
+        return all
+    }
+
     /// Words that decide whether two lines are the same thing to buy. "Ground beef" keeps "ground"; "chopped onion" is an onion.
     static func key(_ i: Ingredient) -> (String, String) {
         let w = Food.words(i.name.components(separatedBy: " or ")[0])
@@ -214,7 +222,7 @@ public enum Groceries {
             for n in f.names where (" " + w.joined(separator: " ") + " ").contains(" " + Food.words(n).joined(separator: " ") + " ") && n.count > best.count { best = n }
             let extra = w.filter { !drop.contains($0) && !Food.words(best).contains($0) }
             if extra.isEmpty, !best.isEmpty { 
-                let shown = ([best.hasSuffix("leaf") ? best.dropLast() + "ves" : best, best + "es", best + "s"] + (best.hasSuffix("y") ? [best.dropLast() + "ies"] : [])).first { $0 != best && i.name.lowercased().contains($0) } ?? best
+                let shown = plurals(best).first { $0 != best && i.name.lowercased().contains($0) } ?? best
                 return (Food.words(best).joined(separator: " "), shown)
             }
         }
