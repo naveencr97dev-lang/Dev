@@ -178,7 +178,7 @@ final class TourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 10)
         shot("70-safari")
         let share = safari.buttons["ShareButton"].firstMatch
-        if !share.exists || !share.isHittable { safari.buttons.matching(NSPredicate(format: "identifier == 'MoreMenuButton' OR label IN {'More', 'Page Menu'}")).firstMatch.tap(); Thread.sleep(forTimeInterval: 1); shot("71-menu") }
+        if !share.exists || !share.isHittable { safari.buttons.matching(NSPredicate(format: "identifier == 'MoreMenuButton' OR label IN {'More', 'Page Menu'}")).firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); Thread.sleep(forTimeInterval: 1); shot("71-menu") }
         (share.exists ? share : safari.buttons["Share"].firstMatch).tap()
         Thread.sleep(forTimeInterval: 3)
         shot("72-share-menu")
