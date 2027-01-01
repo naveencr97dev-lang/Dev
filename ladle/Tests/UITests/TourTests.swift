@@ -185,6 +185,10 @@ final class TourTests: XCTestCase {
         ladle.tap()
         Thread.sleep(forTimeInterval: 4)
         shot("73-after-ladle")
+        // iOS asks "Open in Ladle?" first.
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let asks = [home, safari].map { $0.buttons["Open"].firstMatch }
+        if let yes = asks.first(where: { $0.waitForExistence(timeout: 5) }) { print("READ iOS asked first"); yes.tap() }
         let opened = app.wait(for: .runningForeground, timeout: 15)
         print("READ Ladle opened by itself:", opened)
         if !opened {

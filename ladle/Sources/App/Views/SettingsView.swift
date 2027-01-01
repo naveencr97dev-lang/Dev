@@ -38,7 +38,7 @@ struct ShareHelp: View {
     var body: some View {
         List {
             Section {
-                Text("Tap Share, then Ladle.")
+                Text("Tap Share, then Ladle. If iOS asks, tap Open.")
                 Text("Don't see it? Swipe the row of apps to the end, tap More, then Edit, and add Ladle.")
             } header: { Text("Instagram, TikTok, Safari and others") } footer: { Text("In Instagram, tap the paper plane, then Share to. Ladle reads what's written in the caption, or follows its link to the full recipe.") }
             Section("If Ladle isn't in the list") { Text("Tap Copy Link instead, then open Ladle. It offers to import the link.") }
