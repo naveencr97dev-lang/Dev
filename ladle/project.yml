@@ -49,7 +49,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ladlekitchen.app.share
         PRODUCT_NAME: LadleShare
-        APPLICATION_EXTENSION_API_ONLY: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: Sources/Share/Info.plist
         GENERATE_INFOPLIST_FILE: YES
