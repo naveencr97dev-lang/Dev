@@ -16,6 +16,8 @@ targets:
     type: application
     platform: iOS
     sources: [Sources/Core, Sources/App, Resources]
+    dependencies:
+      - target: LadleShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ladlekitchen.app
@@ -36,6 +38,22 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: "Ladle uses the camera to read recipes from cookbooks and cards."
         INFOPLIST_KEY_NSRemindersFullAccessUsageDescription: "Ladle adds your grocery list to Reminders when you ask it to."
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+  # "Ladle" in the Share menu of Instagram, Safari and others.
+  LadleShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Sources/Share
+        excludes: [Info.plist]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ladlekitchen.app.share
+        PRODUCT_NAME: LadleShare
+        APPLICATION_EXTENSION_API_ONLY: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: Sources/Share/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Ladle
   LadleTests:
     type: bundle.unit-test
     platform: iOS

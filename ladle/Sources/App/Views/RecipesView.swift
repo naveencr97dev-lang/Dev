@@ -30,6 +30,7 @@ struct RecipesView: View {
     var body: some View {
         NavigationStack(path: $opened) {
             ScrollView {
+                if app.hasCopiedLink, query.isEmpty { copied.padding(.bottom, 12) }
                 if app.kitchen.recipes.isEmpty { welcome } else {
                     VStack(alignment: .leading, spacing: 12) {
                         if query.isEmpty {
@@ -107,6 +108,16 @@ struct RecipesView: View {
             Button("Back up") { showsSettings = true; asked = Date().timeIntervalSince1970 }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             Button { asked = Date().timeIntervalSince1970 } label: { Image(systemName: "xmark").frame(width: 32, height: 44) }.accessibilityLabel("Not now").foregroundStyle(Theme.soft)
         }.padding(.leading, 12).padding(.vertical, 8).foregroundStyle(Theme.ink).background(Theme.yellow.opacity(0.35)).clipShape(RoundedRectangle(cornerRadius: Theme.radius)).padding(.horizontal, 16)
+    }
+
+    /// The link waiting on the clipboard. Only Paste reads it, so iOS doesn't ask for permission.
+    private var copied: some View {
+        HStack(spacing: 8) {
+            Text("Import the link you copied?").font(.subheadline.weight(.semibold))
+            Spacer(minLength: 0)
+            PasteButton(payloadType: String.self) { s in DispatchQueue.main.async { app.hidesCopied(); take(s.first) } }.labelStyle(.titleOnly).buttonBorderShape(.capsule)
+            Button { app.hidesCopied() } label: { Image(systemName: "xmark").frame(width: 32, height: 44) }.accessibilityLabel("Not now").foregroundStyle(Theme.soft)
+        }.padding(.leading, 12).padding(.vertical, 4).foregroundStyle(Theme.ink).background(Theme.sand).clipShape(RoundedRectangle(cornerRadius: Theme.radius)).padding(.horizontal, 16)
     }
 
     private func take(_ s: String?) {

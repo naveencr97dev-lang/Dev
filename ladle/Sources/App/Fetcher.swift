@@ -19,21 +19,66 @@ enum Fetcher {
         return nil
     }
 
-    static func get(_ url: URL) async throws -> (Data, Int) {
+    private static func request(_ url: URL) -> URLRequest {
         var r = URLRequest(url: url, timeoutInterval: 20)
         r.setValue(agent, forHTTPHeaderField: "User-Agent")
         r.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        return r
+    }
+
+    static func get(_ url: URL) async throws -> (Data, Int) {
+        let (d, resp) = try await URLSession.shared.data(for: request(url))
         return (d, (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
     /// Saves from a link: the page's own recipe data first, then the caption.
     static func recipe(at url: URL) async throws -> Outcome {
         if url.host?.contains("tiktok.com") == true, let f = await tiktok(url) { return .found(f) }
+        if url.host?.contains("instagram.com") == true, let o = await instagram(url) { return o }
         let (data, status) = try await get(url)
         let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
-        if let f = await read(html, url.absoluteString) { return .found(f) }
+        if let f = await read(html, url.absoluteString) {
+            if f.isComplete { return .found(f) }
+            return .found(await follow(Importer.caption(html)?.text, url) ?? f)
+        }
+        if let f = await follow(Importer.caption(html)?.text, url) { return .found(f) }
         return status == 200 ? .nothing : .blocked
+    }
+
+    /// Nothing on the page itself, but "full recipe: https://…" in the caption.
+    private static func follow(_ caption: String?, _ from: URL) async -> Found? {
+        for l in Importer.links(caption ?? "").prefix(3) {
+            guard let u = URL(string: l), u.host != from.host, let (d, s) = try? await get(u), s == 200 else { continue }
+            let html = String(decoding: d, as: UTF8.self)
+            if let f = await Task.detached(operation: { Importer.page(html, url: l) }).value, f.isComplete { return f }
+        }
+        return nil
+    }
+
+    /// Instagram: the caption on the embed page, then the one on the post's own page. Nothing when neither gives a caption.
+    private static func instagram(_ url: URL) async -> Outcome? {
+        var link = url.absoluteString, pages: [String] = []
+        if Importer.instagramEmbed(link) == nil {
+            // "instagram.com/share/…" only says where the post is once it's opened.
+            guard let (d, r) = try? await URLSession.shared.data(for: request(url)), let real = r.url?.absoluteString, Importer.instagramEmbed(real) != nil else { return nil }
+            link = real
+            pages.append(String(decoding: d, as: UTF8.self))
+        }
+        link = link.components(separatedBy: "?")[0]
+        if let u = Importer.instagramEmbed(link).flatMap({ URL(string: $0) }), let (d, s) = try? await get(u), s == 200 { pages.insert(String(decoding: d, as: UTF8.self), at: 0) }
+        var said = false
+        for n in 0..<2 {
+            if n == 1, pages.count < 2, let u = URL(string: link), let (d, s) = try? await get(u), s == 200 { pages.append(String(decoding: d, as: UTF8.self)) }
+            guard pages.indices.contains(n), let c = Importer.caption(pages[n]) else { continue }
+            said = true
+            if var f = await text(c.text) {
+                f.recipe.link = link
+                f.image = c.image
+                return .found(f)
+            }
+            if let f = await follow(c.text, url) { return .found(f) }
+        }
+        return said ? .nothing : nil
     }
 
     /// TikTok gives a video's caption to other sites on request.

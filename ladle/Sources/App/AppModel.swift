@@ -46,6 +46,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: The clipboard
+
+    /// A link was copied since Ladle last looked.
+    @Published private(set) var hasCopiedLink = false
+
+    /// Asks only whether there's a link, which iOS allows without a prompt.
+    func lookAtClipboard() {
+        let board = UIPasteboard.general, count = board.changeCount
+        guard count != UserDefaults.standard.integer(forKey: "clipboard") else { hasCopiedLink = false; return }
+        board.detectPatterns(for: [\.probableWebURL]) { result in
+            let has = (try? result.get())?.contains(\.probableWebURL) ?? false
+            // The same link may have been imported while this was checked.
+            Task { @MainActor in self.hasCopiedLink = has && count != UserDefaults.standard.integer(forKey: "clipboard") }
+        }
+    }
+
+    func hidesCopied() {
+        hasCopiedLink = false
+        UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: "clipboard")
+    }
+
     // MARK: Saving
 
     private func scheduleSave() {
@@ -263,9 +284,11 @@ struct LadleApp: App {
                 .onOpenURL { url in
                     let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                     app.incoming = q?.first { $0.name == "url" || $0.name == "text" }?.value
+                    // The share button also copies the link; it has arrived, so don't offer it again.
+                    app.hidesCopied()
                 }
         }
-        .onChange(of: phase) { _, p in if p != .active { app.flush() } }
+        .onChange(of: phase) { _, p in if p == .active { app.lookAtClipboard() } else { app.flush() } }
     }
 }
 

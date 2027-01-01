@@ -105,7 +105,7 @@ struct AddView: View {
                     switch o {
                     case .found(let f): show(f, text)
                     case .blocked: stuck("This site doesn't let apps read its pages directly. Open the page here, then tap Save recipe.", url)
-                    case .nothing: stuck("There's no recipe Ladle can read on this page. If it's in a video or a comment, copy the caption and paste it, or take a screenshot.", url)
+                    case .nothing: stuck("There's no written recipe here. If it's only spoken or shown in the video, pause on the ingredients, take a screenshot and read that in below.", url)
                     }
                 } catch {
                     guard !Task.isCancelled else { return }

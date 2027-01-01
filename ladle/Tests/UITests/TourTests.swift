@@ -158,6 +158,40 @@ final class TourTests: XCTestCase {
         shot("51-big-dark-recipe")
     }
 
+    /// Share, then Ladle, from a real app: Safari.
+    func testShareFromSafari() {
+        start([])
+        see(app.buttons["Add a recipe"])
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCUIDevice.shared.system.open(URL(string: "https://www.bbc.co.uk/food/recipes/easy_chocolate_cake_31070")!)
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
+        Thread.sleep(forTimeInterval: 8)
+        for b in ["Continue", "Not Now", "Close"] where safari.buttons[b].exists { safari.buttons[b].firstMatch.tap() }
+        shot("70-safari")
+        let share = safari.buttons["ShareButton"].firstMatch
+        if !share.exists || !share.isHittable { safari.buttons.matching(NSPredicate(format: "identifier == 'MoreMenuButton' OR label IN {'More', 'Page Menu'}")).firstMatch.tap(); Thread.sleep(forTimeInterval: 1); shot("71-menu") }
+        (share.exists ? share : safari.buttons["Share"].firstMatch).tap()
+        Thread.sleep(forTimeInterval: 3)
+        shot("72-share-menu")
+        let ladle = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'Ladle' AND (elementType == %d OR elementType == %d)", XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.button.rawValue)).firstMatch
+        XCTAssertTrue(ladle.waitForExistence(timeout: 20), "Ladle is in the Share menu")
+        ladle.tap()
+        Thread.sleep(forTimeInterval: 4)
+        shot("73-after-ladle")
+        let opened = app.wait(for: .runningForeground, timeout: 15)
+        print("READ Ladle opened by itself:", opened)
+        if !opened {
+            // iOS didn't open it: the link must wait on the clipboard.
+            XCTAssertTrue(safari.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Link copied'")).firstMatch.waitForExistence(timeout: 5))
+            app.activate()
+            see(text("Import the link you copied"))
+            shot("74-offer")
+            return
+        }
+        see(app.buttons["Start cooking"], 60)
+        shot("74-imported")
+    }
+
     /// A link that can't be read can still be kept.
     func testKeepOnlyTheLink() {
         start([])

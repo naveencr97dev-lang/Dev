@@ -208,6 +208,13 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(Importer.caption(yt)?.text, "Best Dal\nIngredients:\n1 cup lentils\n2 tsp \"hot\" cumin\n\nMethod:\nBoil for 20 minutes.")
         let ig = #"<meta property="og:description" content="1,024 likes, 12 comments - cook on May 1, 2026: &quot;Lemon pasta. 200g pasta, 1 lemon&quot;. " />"#
         XCTAssertEqual(Importer.caption(ig)?.text, "Lemon pasta. 200g pasta, 1 lemon")
+        let embed = #"<img class="EmbeddedMediaImage" alt="x" src="https://cdn.test/a.jpg?a=1&amp;b=2"><div class="Caption"><a class="CaptionUsername" href="x">cook</a><br /><br />Lemon pasta<br />Ingredients:<br />200g pasta<br />1 lemon<br />Method:<br />Boil &amp; mix. <a href="/t/">&#064;friend</a><div class="CaptionComments"><a>View all 9 comments</a></div></div>"#
+        XCTAssertEqual(Importer.caption(embed)?.text, "Lemon pasta\nIngredients:\n200g pasta\n1 lemon\nMethod:\nBoil & mix. @friend")
+        XCTAssertEqual(Importer.caption(embed)?.image, "https://cdn.test/a.jpg?a=1&b=2")
+        XCTAssertEqual(Importer.instagramEmbed("https://www.instagram.com/reel/CuE2WNQs6vH/?igsh=abc"), "https://www.instagram.com/p/CuE2WNQs6vH/embed/captioned/")
+        XCTAssertEqual(Importer.instagramEmbed("https://www.instagram.com/cook/reel/CuE2WNQs6vH/"), "https://www.instagram.com/p/CuE2WNQs6vH/embed/captioned/")
+        XCTAssertNil(Importer.instagramEmbed("https://notinstagram.com/p/CuE2WNQs6vH/"))
+        XCTAssertEqual(Importer.links("Recipe: https://cook.test/pie. Me: https://www.instagram.com/cook https://amzn.to/x"), ["https://cook.test/pie"])
     }
 }
 

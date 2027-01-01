@@ -36,6 +36,13 @@ public enum Importer {
 
     /// The writing on a social media page: the caption under a post or video.
     public static func caption(_ html: String) -> (text: String, image: String?)? {
+        // Instagram's embed page, which it offers to other sites, has the caption in full.
+        if let a = html.range(of: "<div class=\"Caption\">"), let b = html.range(of: "<div class=\"CaptionComments\"", range: a.upperBound..<html.endIndex) ?? html.range(of: "</div>", range: a.upperBound..<html.endIndex) {
+            var inside = String(html[a.upperBound..<b.lowerBound])
+            if let name = inside.range(of: "</a>"), inside.contains("CaptionUsername") { inside = String(inside[name.upperBound...]) }
+            let text = HTML.lines(inside).joined(separator: "\n")
+            if !text.isEmpty { return (text, first("<img[^>]*class=\"EmbeddedMediaImage\"[^>]*?src=\"([^\"]+)\"", html).map(HTML.entities)) }
+        }
         // YouTube keeps the full description in its page data.
         if let r = html.range(of: "\"shortDescription\":\""), let text = jsonString(html[r.upperBound...]), !text.trimmed.isEmpty {
             return (pageTitle(html) + "\n" + text, meta(html, ["og:image"]))
@@ -51,6 +58,20 @@ public enum Importer {
             while let c = t.last, "\". ".contains(c) { t.removeLast() }
         }
         return (t, meta(html, ["og:image"]))
+    }
+
+    /// The embed page of an Instagram post, reel or video.
+    public static func instagramEmbed(_ url: String) -> String? {
+        guard let host = URL(string: url)?.host?.lowercased(), host == "instagram.com" || host.hasSuffix(".instagram.com") else { return nil }
+        return first("/(?:p|reel|reels|tv)/([A-Za-z0-9_-]{5,})", url).map { "https://www.instagram.com/p/\($0)/embed/captioned/" }
+    }
+
+    /// Links in a caption that may lead to the written recipe, without the ones to social media and shops.
+    public static func links(_ text: String) -> [String] {
+        all("(https?://[^\\s\"<>)]+)", text).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".,!?")) }.filter { l in
+            guard let h = URL(string: l)?.host?.lowercased() else { return false }
+            return !["instagram.", "tiktok.", "facebook.", "fb.", "youtube.", "youtu.be", "twitter.", "x.com", "pinterest.", "amazon.", "amzn.", "patreon.", "spotify.", "threads.", "discord.", "snapchat."].contains { h.hasPrefix($0) || h.contains("." + $0) }
+        }
     }
 
     public static func pageTitle(_ html: String) -> String {

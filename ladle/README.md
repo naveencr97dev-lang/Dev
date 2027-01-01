@@ -25,5 +25,5 @@ GitHub's "Ladle" workflow or Codemagic's "Ladle unsigned IPA" makes an unsigned 
 
 - Videos aren't listened to. A caption, a link in it, or a screenshot is needed.
 - Instagram often shows pages only to people who are signed in. Ladle then opens the page in its own browser view.
-- Share extensions need entitlements that re-signing can remove, so the Share menu works through a shortcut (Settings › Save from other apps).
+- The Share menu button (`Sources/Share`) opens Ladle in a way iOS tolerates but does not promise. If it fails, the link waits on the clipboard and Ladle offers it.
 - Recipes stay on one phone. Moving to another needs a backup, or the iPhone's own backup.

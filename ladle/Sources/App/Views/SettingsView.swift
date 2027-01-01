@@ -37,12 +37,14 @@ struct SettingsView: View {
 struct ShareHelp: View {
     var body: some View {
         List {
-            Section("Any app, in two taps") {
-                Text("Tap Share, then Copy Link. In Ladle, tap + and Paste.")
-            }
+            Section {
+                Text("Tap Share, then Ladle.")
+                Text("Don't see it? Swipe the row of apps to the end, tap More, then Edit, and add Ladle.")
+            } header: { Text("Instagram, TikTok, Safari and others") } footer: { Text("In Instagram, tap the paper plane, then Share to. Ladle reads what's written in the caption, or follows its link to the full recipe.") }
+            Section("If Ladle isn't in the list") { Text("Tap Copy Link instead, then open Ladle. It offers to import the link.") }
             Section {
                 ForEach(Array(["Open the Shortcuts app and tap +.", "Search for Ladle and choose Save Recipe to Ladle.", "Tap Link or text, then choose Shortcut Input.", "Tap the i button and turn on Show in Share Sheet.", "Name it Save to Ladle."].enumerated()), id: \.offset) { n, s in Label(s, systemImage: "\(n + 1).circle") }
-            } header: { Text("Straight from the Share menu") } footer: { Text("You set this up once. After that, Save to Ladle is in the Share menu of Safari, Instagram, TikTok and YouTube.") }
+            } header: { Text("With a shortcut instead") } footer: { Text("Only needed if Ladle itself doesn't show up. You set this up once.") }
             Section("When a video has no caption") { Text("Pause on the ingredients and take a screenshot. In Ladle, tap + and Read screenshots.") }
         }.scrollContentBackground(.hidden).background(Theme.paper).navigationTitle("Save from other apps").navigationBarTitleDisplayMode(.inline)
     }

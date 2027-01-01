@@ -62,6 +62,17 @@ final class AppTests: XCTestCase {
         XCTAssertNotNil(f.image)
     }
 
+    /// Instagram's real page still gives its caption in the shape Ladle reads.
+    func testLiveInstagram() async throws {
+        let url = URL(string: try XCTUnwrap(Importer.instagramEmbed("https://www.instagram.com/reel/CuE2WNQs6vH/?igsh=x")))!
+        guard let (d, s) = try? await Fetcher.get(url), s == 200 else { throw XCTSkip("Instagram didn't answer this computer") }
+        let c = Importer.caption(String(decoding: d, as: UTF8.self))
+        print("PAGE instagram", c?.text ?? "no caption")
+        guard let c else { throw XCTSkip("Instagram gave this computer no caption") }
+        XCTAssertTrue(c.text.hasPrefix("Introducing Ballroom"))
+        XCTAssertNotNil(c.image)
+    }
+
     func testLinks() {
         XCTAssertEqual(Fetcher.link(in: "Look at this! https://www.tiktok.com/@a/video/1?x=2 yum")?.absoluteString, "https://www.tiktok.com/@a/video/1?x=2")
         XCTAssertEqual(Fetcher.link(in: "example.com/soup")?.absoluteString, "https://example.com/soup")
