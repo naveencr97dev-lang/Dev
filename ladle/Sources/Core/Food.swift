@@ -189,7 +189,7 @@ public struct Food: Hashable, Sendable {
     egg,large egg,whole egg,vejce,vajec,vajicko,vajicka|143 12.6 0.7 9.5 0|243|50|d
     egg yolk,yolk,zloutek,zloutky,zloutku|322 16 3.6 27 0|243|18|d
     egg white,bilek,bilky,bilku|52 11 0.7 0.2 0|243|33|d
-    milk,whole milk,semi skimmed milk,2 milk,mleko,mleka|60 3.3 4.8 3.2 0|244|0|d~
+    milk,whole milk,semi skimmed milk,mleko,mleka|60 3.3 4.8 3.2 0|244|0|d~
     skim milk,skimmed milk|34 3.4 5 0.1 0|245|0|d~
     almond milk,oat milk,plant milk,soy milk|35 1 4 1.6 0.4|244|0|d~
     buttermilk,podmasli|42 3.3 4.9 1 0|245|0|d~

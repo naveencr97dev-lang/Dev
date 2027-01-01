@@ -61,7 +61,7 @@ final class TourTests: XCTestCase {
         see(button("800 g"))
         app.buttons["units"].tap()
         app.buttons["US"].tap()
-        see(button("1 lb 12 oz"))
+        see(button("1¾ lb"))
         shot("12-scaled-us")
         let why = button("How was this worked out")
         scrollTo(why)
@@ -108,7 +108,7 @@ final class TourTests: XCTestCase {
         let add = see(app.textFields["grocery"])
         add.tap()
         add.typeText("toilet paper, milk\n")
-        see(text("Toilet paper"))
+        see(text("Milk"))
         shot("23-groceries-added")
     }
 

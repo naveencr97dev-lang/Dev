@@ -9,9 +9,9 @@ struct AtHomeView: View {
 
     /// Foods the saved recipes use most, which aren't on the list yet.
     private var ideas: [String] {
-        let have = Set(app.kitchen.pantry.map { $0.lowercased() })
+        let have = Set(app.kitchen.pantry.compactMap { Food.find($0)?.name })
         let foods = app.kitchen.recipes.flatMap { r in Set(r.parsed.compactMap { i in i.food.flatMap { $0.isStaple || $0.aisle == .spices ? nil : $0.name } }) }
-        return Dictionary(grouping: foods) { $0 }.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }.map(\.key).filter { !have.contains($0.lowercased()) }.prefix(12).map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        return Dictionary(grouping: foods) { $0 }.sorted { ($1.value.count, $0.key) < ($0.value.count, $1.key) }.map(\.key).filter { !have.contains($0) }.prefix(12).map { $0.prefix(1).uppercased() + $0.dropFirst() }
     }
 
     var body: some View {

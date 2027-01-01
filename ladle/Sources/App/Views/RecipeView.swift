@@ -32,17 +32,20 @@ struct RecipeView: View {
                     }.font(.subheadline).foregroundStyle(Theme.soft)
                     Stars(rating: Binding(get: { r.rating }, set: { n in app.update(id) { $0.rating = n } }))
                 }
+                let linkOnly = r.ingredients.isEmpty && r.steps.isEmpty
+                if linkOnly {
+                    Text("Only the link is saved. Open it to cook from it, or add the recipe with Edit.").foregroundStyle(Theme.soft)
+                    if let u = r.link.flatMap({ URL(string: $0) }) { Link("Open the link", destination: u).buttonStyle(MainButton()) }
+                } else {
                 Button { cooking = true } label: { Label("Start cooking", systemImage: "play.fill") }.buttonStyle(MainButton()).disabled(r.steps.isEmpty)
                 HStack(spacing: 8) {
                     Button { app.shop([(r, scale)]) } label: { Label("Groceries", systemImage: "basket").frame(maxWidth: .infinity) }.accessibilityIdentifier("shop")
                     Button { planning = true } label: { Label("Plan", systemImage: "calendar").frame(maxWidth: .infinity) }.accessibilityIdentifier("plan")
                 }.buttonStyle(QuietButton()).lineLimit(1).minimumScaleFactor(0.6)
-                if r.ingredients.isEmpty, r.steps.isEmpty {
-                    Text("Only the link is saved. Open it to cook from it, or add the recipe with Edit.").foregroundStyle(Theme.soft)
-                }
                 ingredients(r, scale)
                 steps(r)
                 nutrition(r)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Notes").font(Theme.title(.title3))
                     TextField("What you'd change next time", text: Binding(get: { r.notes }, set: { t in app.update(id) { $0.notes = t } }), axis: .vertical).padding(12).background(Theme.card).clipShape(RoundedRectangle(cornerRadius: Theme.radius))

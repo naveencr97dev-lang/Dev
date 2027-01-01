@@ -234,6 +234,7 @@ final class KitchenTests: XCTestCase {
         XCTAssertEqual(g["Chopped tomatoes"]?.amount, "5 cans (400 g)")
         XCTAssertEqual(g["Toilet paper"]?.aisle, .other)
         XCTAssertNil(g["Water"])
+        XCTAssertEqual(Groceries.items([GroceryLine("1 handful basil leaves"), GroceryLine("2 cups strawberries"), GroceryLine("120 ml milk")]).map(\.name), ["Basil leaves", "Strawberries", "Milk"])
         XCTAssertEqual(g["Onion"]?.recipes, ["A", "B"])
         XCTAssertTrue(g["Olive oil"]!.isStaple)
         // Buying one recipe's onion doesn't tick off the other's.

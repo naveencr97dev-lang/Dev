@@ -45,7 +45,7 @@ struct AddView: View {
                     if let problem {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(problem).font(.subheadline)
-                            if let blocked { NavigationLink("Open the page here") { PageView(url: blocked) { show($0, nil) } }.buttonStyle(QuietButton()) }
+                            if let blocked { NavigationLink("Open the page here") { PageView(url: blocked) { show($0, nil) } }.buttonStyle(MainButton()) }
                             if let blocked { Button("Save only the link") { Task { await keepLink(blocked) } }.frame(minHeight: 44) }
                         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Theme.sand).clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                     }

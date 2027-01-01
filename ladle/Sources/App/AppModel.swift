@@ -305,13 +305,13 @@ struct RootView: View {
             GroceriesView().tabItem { Label("Groceries", systemImage: "basket") }.tag(2).badge(app.kitchen.groceries.isEmpty ? 0 : Groceries.items(app.kitchen.groceries).filter { !$0.done }.count)
             AtHomeView().tabItem { Label("At home", systemImage: "refrigerator") }.tag(3)
         }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottom) {
             if let t = app.toast {
                 HStack(spacing: 12) {
                     Text(t)
                     if app.undo != nil { Button("Undo") { app.undoLast() }.fontWeight(.bold).foregroundStyle(Theme.yellow.opacity(0.95)).frame(minHeight: 32) }
                 }.font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, app.undo == nil ? 10 : 4).background(Color(UIColor(rgb: 0x2A221C))).foregroundStyle(.white).clipShape(Capsule())
-                    .padding(.top, 4).transition(.opacity).allowsHitTesting(app.undo != nil)
+                    .padding(.bottom, 72).transition(.opacity).allowsHitTesting(app.undo != nil)
             }
         }
         .animation(.easeOut(duration: 0.2), value: app.toast)

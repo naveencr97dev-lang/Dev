@@ -214,7 +214,7 @@ public enum Groceries {
             for n in f.names where (" " + w.joined(separator: " ") + " ").contains(" " + Food.words(n).joined(separator: " ") + " ") && n.count > best.count { best = n }
             let extra = w.filter { !drop.contains($0) && !Food.words(best).contains($0) }
             if extra.isEmpty, !best.isEmpty { 
-                let shown = ["es", "s"].map { best + $0 }.first { i.name.lowercased().contains($0) } ?? best
+                let shown = ([best.hasSuffix("leaf") ? best.dropLast() + "ves" : best, best + "es", best + "s"] + (best.hasSuffix("y") ? [best.dropLast() + "ies"] : [])).first { $0 != best && i.name.lowercased().contains($0) } ?? best
                 return (Food.words(best).joined(separator: " "), shown)
             }
         }
