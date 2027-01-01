@@ -59,9 +59,11 @@ public struct Food: Hashable, Sendable {
     }
 
     static func words(_ s: String) -> [String] {
-        let plain = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US")).lowercased()
-        return plain.split { !$0.isLetter }.map { singular(String($0)) }
+        plain(s).split { !$0.isLetter }.map { singular(String($0)) }
     }
+
+    /// Small letters without accents.
+    static func plain(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US")).lowercased() }
 
     static func singular(_ w: String) -> String {
         if w.count < 4 || w.hasSuffix("ss") || w.hasSuffix("us") || ["hummus", "couscous", "asparagus", "molasses", "swiss"].contains(w) { return w }

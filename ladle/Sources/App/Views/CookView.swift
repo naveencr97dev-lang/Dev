@@ -1,4 +1,5 @@
 import AudioToolbox
+import AVFoundation
 import SwiftUI
 
 /// One step at a time, in type you can read from across the counter. The screen stays on.
@@ -10,6 +11,9 @@ struct CookView: View {
     @State private var step = 0
     @State private var showsList = false
     @State private var used: Set<UUID> = []
+    /// Reads each step out, for when hands are full of dough.
+    @AppStorage("readsAloud") private var reads = false
+    @State private var voice = AVSpeechSynthesizer()
 
     private var steps: [(part: String?, line: Line)] {
         var part: String?, out: [(String?, Line)] = []
@@ -36,6 +40,7 @@ struct CookView: View {
                 Spacer()
                 Text("Step \(step + 1) of \(all.count)").font(.subheadline.weight(.medium)).monospacedDigit()
                 Spacer()
+                Button { reads.toggle(); speak() } label: { Image(systemName: reads ? "speaker.wave.2.fill" : "speaker.slash").font(.headline).frame(width: 44, height: 44) }.accessibilityLabel("Read steps aloud").accessibilityAddTraits(reads ? .isSelected : [])
                 Button { showsList = true } label: { Image(systemName: "list.bullet").font(.headline).frame(width: 44, height: 44) }.accessibilityLabel("All ingredients")
             }.padding(.horizontal, 8)
             ProgressView(value: Double(step + 1), total: Double(all.count)).tint(Theme.blue).padding(.horizontal, 16).accessibilityHidden(true)
@@ -51,10 +56,10 @@ struct CookView: View {
             }.padding(.horizontal, 16).padding(.vertical, height == .compact ? 4 : 12)
         }
         .foregroundStyle(Theme.ink).background(Theme.paper)
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true; step = min(UserDefaults.standard.integer(forKey: key), all.count - 1) }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true; step = min(UserDefaults.standard.integer(forKey: key), all.count - 1); speak() }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; voice.stopSpeaking(at: .immediate) }
         // Coming back after a phone call starts where you were.
-        .onChange(of: step) { _, n in UserDefaults.standard.set(n == all.count - 1 ? 0 : n, forKey: key) }
+        .onChange(of: step) { _, n in speak(); UserDefaults.standard.set(n == all.count - 1 ? 0 : n, forKey: key) }
         .sensoryFeedback(.selection, trigger: step)
         .sheet(isPresented: $showsList) {
             NavigationStack {
@@ -68,6 +73,14 @@ struct CookView: View {
             }.presentationDetents([.medium, .large])
         }
         .accessibilityIdentifier("cook \(now.line.id)")
+    }
+
+    private func speak() {
+        voice.stopSpeaking(at: .immediate)
+        guard reads, steps.indices.contains(step) else { return }
+        // Heard over the extractor fan even with the ring switch off.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        voice.speak(AVSpeechUtterance(string: Measures.temperatures(steps[step].line.text, system: app.system)))
     }
 
     private var key: String { "step " + recipe.id.uuidString }

@@ -34,9 +34,12 @@ struct RecipeView: View {
                 }
                 Button { cooking = true } label: { Label("Start cooking", systemImage: "play.fill") }.buttonStyle(MainButton()).disabled(r.steps.isEmpty)
                 HStack(spacing: 8) {
-                    Button { app.shop(r, scale: scale); app.say("Added to groceries") } label: { Label("Groceries", systemImage: "basket").frame(maxWidth: .infinity) }.accessibilityIdentifier("shop")
+                    Button { app.shop([(r, scale)]) } label: { Label("Groceries", systemImage: "basket").frame(maxWidth: .infinity) }.accessibilityIdentifier("shop")
                     Button { planning = true } label: { Label("Plan", systemImage: "calendar").frame(maxWidth: .infinity) }.accessibilityIdentifier("plan")
-                }.buttonStyle(QuietButton())
+                }.buttonStyle(QuietButton()).lineLimit(1).minimumScaleFactor(0.6)
+                if r.ingredients.isEmpty, r.steps.isEmpty {
+                    Text("Only the link is saved. Open it to cook from it, or add the recipe with Edit.").foregroundStyle(Theme.soft)
+                }
                 ingredients(r, scale)
                 steps(r)
                 nutrition(r)

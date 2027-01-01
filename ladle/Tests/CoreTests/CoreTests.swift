@@ -198,6 +198,7 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(r.estimate.missed, [])
         XCTAssertEqual(r.estimate.perServing.kcal, 320, accuracy: 60)
         XCTAssertEqual(Ingredient("3 stroužky česneku").amount, Amount(3, .clove))
+        XCTAssertEqual(Ingredient("3 stroužky česneku").text(scale: 2), "6 stroužky česneku", "no English words in a Czech line")
         XCTAssertEqual(Measures.timers("Smažíme 4 minuty, pečeme 1 hodinu").map(\.seconds), [240, 3600])
         XCTAssertEqual(Groceries.items([GroceryLine("10 dkg hladké mouky"), GroceryLine("200 g hladké mouky")]).map(\.amount), ["300 g"])
     }

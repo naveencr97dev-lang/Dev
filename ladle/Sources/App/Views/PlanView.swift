@@ -75,9 +75,7 @@ struct PlanView: View {
     }
 
     private func shop(_ items: [PlanItem]) {
-        var n = 0
-        for p in items { if let r = app.recipe(p.recipe) { app.shop(r, scale: p.servings / r.servings); n += 1 } }
-        app.say("\(n) meal\(n == 1 ? "" : "s") added to groceries")
+        app.shop(items.compactMap { p in app.recipe(p.recipe).map { ($0, p.servings / $0.servings) } })
     }
 }
 

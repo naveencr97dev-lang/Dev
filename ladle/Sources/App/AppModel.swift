@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     @Published var notice: Notice?
     /// A short message that goes away by itself.
     @Published private(set) var toast: String?
+    /// Puts back what the toast is about.
+    private(set) var undo: (() -> Void)?
     @Published var timers: [CookTimer] = [] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(timers), forKey: "timers") } }
     /// A link or text sent by another app or a shortcut.
     @Published var incoming: String?
@@ -39,7 +41,7 @@ final class AppModel: ObservableObject {
         if recovered { notice = Notice(title: "Your recipes were restored", text: "The last save was damaged, so Ladle opened the copy before it. The damaged file is kept in the Files app.") }
         if args.contains("-tour") {
             timers = []
-            UserDefaults.standard.removeObject(forKey: "units")
+            for k in ["units", "order", "showsBooks", "byRecipe", "backedUp", "askedToBackUp"] { UserDefaults.standard.removeObject(forKey: k) }
             if args.contains("-samples"), kitchen.recipes.isEmpty { addSamples() }
         }
     }
@@ -59,12 +61,13 @@ final class AppModel: ObservableObject {
         do { try store.save(kitchen) } catch { notice = Notice(title: "Couldn't save", text: "Your last change isn't stored yet. Is the iPhone full?\n\n\(error.localizedDescription)") }
     }
 
-    func say(_ s: String) {
+    func say(_ s: String, undo: (() -> Void)? = nil) {
+        self.undo = undo
         toast = s
         UIAccessibility.post(notification: .announcement, argument: s)
         toasting?.cancel()
         toasting = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.5))
+            try? await Task.sleep(for: .seconds(undo == nil ? 2.5 : 5))
             if !Task.isCancelled { self?.toast = nil }
         }
     }
@@ -135,8 +138,21 @@ final class AppModel: ObservableObject {
 
     // MARK: Groceries
 
-    func shop(_ r: Recipe, scale: Double) {
-        kitchen.groceries += r.ingredients.filter { !$0.isHeading }.map { GroceryLine($0.text, scale: scale, recipe: r.id, title: r.title) }
+    /// Adds the ingredients of some recipes, and offers to take them off again.
+    func shop(_ list: [(recipe: Recipe, scale: Double)]) {
+        let twice = list.count == 1 && kitchen.groceries.contains { $0.recipe == list[0].recipe.id && !$0.done }
+        let new = list.flatMap { r, scale in r.ingredients.filter { !$0.isHeading }.map { GroceryLine($0.text, scale: scale, recipe: r.id, title: r.title) } }
+        kitchen.groceries += new
+        say(twice ? "Added again, so the amounts went up" : list.count == 1 ? "Added to groceries" : "\(list.count) meals added to groceries") { [weak self] in
+            let ids = Set(new.map(\.id))
+            self?.kitchen.groceries.removeAll { ids.contains($0.id) }
+        }
+    }
+
+    func undoLast() {
+        undo?()
+        undo = nil
+        toast = nil
     }
 
     func setDone(_ item: GroceryItem, _ done: Bool) {
@@ -243,7 +259,7 @@ struct LadleApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(app).tint(Theme.blue)
+            RootView().environmentObject(app).tint(Theme.blue).preferredColorScheme(ProcessInfo.processInfo.arguments.contains("-dark") ? .dark : nil)
                 .onOpenURL { url in
                     let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
                     app.incoming = q?.first { $0.name == "url" || $0.name == "text" }?.value
@@ -268,8 +284,11 @@ struct RootView: View {
         }
         .overlay(alignment: .top) {
             if let t = app.toast {
-                Text(t).font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10).background(Theme.ink).foregroundStyle(Theme.paper).clipShape(Capsule())
-                    .padding(.top, 4).transition(.opacity).allowsHitTesting(false)
+                HStack(spacing: 12) {
+                    Text(t)
+                    if app.undo != nil { Button("Undo") { app.undoLast() }.fontWeight(.bold).foregroundStyle(Theme.yellow.opacity(0.95)).frame(minHeight: 32) }
+                }.font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, app.undo == nil ? 10 : 4).background(Color(UIColor(rgb: 0x2A221C))).foregroundStyle(.white).clipShape(Capsule())
+                    .padding(.top, 4).transition(.opacity).allowsHitTesting(app.undo != nil)
             }
         }
         .animation(.easeOut(duration: 0.2), value: app.toast)

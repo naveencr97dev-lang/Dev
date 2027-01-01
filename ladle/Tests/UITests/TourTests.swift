@@ -92,6 +92,10 @@ final class TourTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         open("Tomato and basil spaghetti")
         see(app.buttons["shop"]).tap()
+        see(app.buttons["Undo"]).tap()
+        app.buttons["shop"].tap()
+        see(app.buttons["Undo"])
+        shot("205-undo")
         app.tabBars.buttons["Meal plan"].tap()
         see(text("Red lentil soup"))
         shot("21-plan")
@@ -116,7 +120,8 @@ final class TourTests: XCTestCase {
         see(app.buttons["recipe Red lentil soup"])
         XCTAssertFalse(app.buttons["recipe Banana bread"].exists)
         shot("30-search")
-        app.tabBars.buttons["At home"].tap()
+        app.buttons["Close"].firstMatch.exists ? app.buttons["Close"].firstMatch.tap() : app.buttons["Cancel"].firstMatch.tap()
+        see(app.tabBars.buttons["At home"]).tap()
         let have = see(app.textFields["have"])
         have.tap()
         have.typeText("bananas, eggs\n")
@@ -146,13 +151,26 @@ final class TourTests: XCTestCase {
 
     func testBigTextAndDark() {
         app = XCUIApplication()
-        app.launchArguments = ["-tour", "-samples", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
-        XCUIDevice.shared.appearance = .dark
+        app.launchArguments = ["-tour", "-samples", "-dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
         shot("50-big-dark")
         open("Banana bread")
         shot("51-big-dark-recipe")
-        XCUIDevice.shared.appearance = .light
+    }
+
+    /// A link that can't be read can still be kept.
+    func testKeepOnlyTheLink() {
+        start([])
+        see(app.buttons["Add a recipe"]).tap()
+        let field = see(app.descendants(matching: .any)["source"].firstMatch)
+        field.tap()
+        field.typeText("https://example.com/video")
+        see(app.buttons["Get recipe"]).tap()
+        let keep = see(app.buttons["Save only the link"], 40)
+        shot("60-no-recipe")
+        keep.tap()
+        see(text("Only the link is saved"))
+        shot("61-link")
     }
 
     /// Recipes survive the app being closed at once.

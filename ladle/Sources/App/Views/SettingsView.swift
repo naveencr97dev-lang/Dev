@@ -27,7 +27,7 @@ struct SettingsView: View {
                 } footer: { Text("Ladle has no account, no ads and no tracking. Your recipes stay on this iPhone. Apple Intelligence, which sorts messy captions and answers questions, runs on it too.") }
                 Section { LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") }
             }
-            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } }
+            .scrollContentBackground(.hidden).background(Theme.paper).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } }
             .sheet(item: $shared) { ShareSheet(items: $0.items) }
             .sheet(isPresented: $restoring) { FilePicker(types: [.zip]) { u in restoring = false; if let u = u.first { dismiss(); Task { await app.restore(u) } } }.ignoresSafeArea() }
         }
@@ -44,6 +44,6 @@ struct ShareHelp: View {
                 ForEach(Array(["Open the Shortcuts app and tap +.", "Search for Ladle and choose Save Recipe to Ladle.", "Tap Link or text, then choose Shortcut Input.", "Tap the i button and turn on Show in Share Sheet.", "Name it Save to Ladle."].enumerated()), id: \.offset) { n, s in Label(s, systemImage: "\(n + 1).circle") }
             } header: { Text("Straight from the Share menu") } footer: { Text("You set this up once. After that, Save to Ladle is in the Share menu of Safari, Instagram, TikTok and YouTube.") }
             Section("When a video has no caption") { Text("Pause on the ingredients and take a screenshot. In Ladle, tap + and Read screenshots.") }
-        }.navigationTitle("Save from other apps").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(Theme.paper).navigationTitle("Save from other apps").navigationBarTitleDisplayMode(.inline)
     }
 }

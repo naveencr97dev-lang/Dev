@@ -46,6 +46,7 @@ struct AddView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(problem).font(.subheadline)
                             if let blocked { NavigationLink("Open the page here") { PageView(url: blocked) { show($0, nil) } }.buttonStyle(QuietButton()) }
+                            if let blocked { Button("Save only the link") { Task { await keepLink(blocked) } }.frame(minHeight: 44) }
                         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Theme.sand).clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                     }
                     Divider()
@@ -119,6 +120,21 @@ struct AddView: View {
                 if let f { show(f, nil) } else { stuck("Ladle couldn't find ingredients in this text. They're easiest to find with one on each line.", nil) }
             }
         }
+    }
+
+    /// For videos without a written recipe: the link, its title and its picture.
+    private func keepLink(_ url: URL) async {
+        working = "Saving the link"
+        problem = nil
+        var r = Recipe(title: url.host ?? "Saved link")
+        r.link = url.absoluteString
+        r.tags = ["To try"]
+        if let (d, status) = try? await Fetcher.get(url), status == 200 {
+            let html = String(decoding: d, as: UTF8.self), name = Importer.title(Importer.pageTitle(html))
+            if !name.isEmpty { r.title = name }
+            if let u = Importer.meta(html, ["og:image"]).flatMap({ URL(string: $0) }), let (i, s) = try? await Fetcher.get(u), s == 200 { r.photo = await app.keep(i) }
+        }
+        save(r)
     }
 
     private func stuck(_ s: String, _ url: URL?) { working = nil; problem = s; blocked = url }

@@ -48,13 +48,16 @@ public enum Unit: String, Codable, CaseIterable, Sendable {
         return out
     }()
 
+    static let czech: Set<String> = ["lzicka", "lzicky", "lzicek", "lzicku", "lzice", "lzic", "lzici", "hrnek", "hrnku", "hrnky", "sklenice", "strouzek", "strouzky", "strouzku", "plechovka", "plechovky",
+                                     "balicek", "balicky", "balicku", "prasek", "platek", "platky", "platku", "svazek", "svazku", "snitka", "snitky", "spetka", "spetku", "spetky", "hrst", "hrsti", "ks", "kus", "kusy", "kusu"]
+
     /// Reads a unit word. "T" and "t" differ: tablespoon and teaspoon.
     public init?(word: String) {
         let w = word.trimmingCharacters(in: CharacterSet(charactersIn: ".,"))
         if w == "T" { self = .tbsp; return }
         if w == "t" { self = .tsp; return }
         // "lžíce" and "lzice" are the same word.
-        guard let u = Self.names[w.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US")).lowercased()] else { return nil }
+        guard let u = Self.names[Food.plain(w)] else { return nil }
         self = u
     }
 

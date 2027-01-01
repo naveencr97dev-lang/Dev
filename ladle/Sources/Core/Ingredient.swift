@@ -10,6 +10,8 @@ public struct Ingredient: Hashable, Sendable {
     public var pack: String?
     /// "1 cup plus 2 tbsp": the 2 tbsp.
     public var extra: Amount?
+    /// A unit word in another language, such as "lžíce", kept when the amount changes.
+    public var unitWord: String?
     /// Words before the amount: "Juice of" in "Juice of 1 lime".
     public var before = ""
     /// A bracket before the name: "(packed) brown sugar".
@@ -31,6 +33,10 @@ public struct Ingredient: Hashable, Sendable {
             if case let start = r, Self.amount(&r) != nil { before = String(text.prefix(opening.count)); rest = start }
         }
         var first = Self.amount(&rest)
+        if let u = first?.unit {
+            let w = String(text[..<rest.startIndex].split(separator: " ").last ?? "")
+            if Unit.czech.contains(Food.plain(w)), Unit(word: w) == u { unitWord = w }
+        }
         // "about", "a" and "an" in front.
         if first == nil {
             var r = rest
@@ -252,6 +258,9 @@ public struct Ingredient: Hashable, Sendable {
                 let new = all.scaled(f).converted(to: system, food: food)
                 head = new.unit == amount.unit ? amount.scaled(f).tidied(from: amount, spoonsOnly: system == .metric).text + (extra.map { " + " + $0.scaled(f).text } ?? "") : new.tidy().text
             }
+        }
+        if system == .original, let unitWord, let u = amount.unit, second == nil, extra == nil, amount.scaled(f).tidied(from: amount).unit == u {
+            head = Amount(amount.low * f, nil, high: amount.high.map { $0 * f }).text + " " + unitWord
         }
         if let pack {
             if let u = amount.unit, u.size == nil { head = Amount(amount.low * f, nil, high: amount.high.map { $0 * f }).text + " (" + pack + ") " + u.name(for: amount.low * f) }

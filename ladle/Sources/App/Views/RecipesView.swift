@@ -13,6 +13,7 @@ struct RecipesView: View {
     @State private var naming: Cookbook?
     @State private var name = ""
     @State private var deleting: Recipe?
+    @AppStorage("askedToBackUp") private var asked = 0.0
 
     enum Route: Hashable { case recipe(UUID), book(UUID) }
 
@@ -34,6 +35,7 @@ struct RecipesView: View {
                         if query.isEmpty {
                             Picker("Show", selection: $showsBooks) { Text("All recipes").tag(false); Text("Cookbooks").tag(true) }.pickerStyle(.segmented).padding(.horizontal, 16)
                         }
+                        if query.isEmpty, needsBackup { reminder }
                         if showsBooks, query.isEmpty { books } else {
                             if query.isEmpty, app.tags.count > 1 {
                                 ScrollView(.horizontal, showsIndicators: false) {
@@ -89,6 +91,24 @@ struct RecipesView: View {
         }
     }
 
+    /// Recipes live only on this phone, so say so now and then: with ten or more, and a month after the last backup or reminder.
+    private var needsBackup: Bool {
+        let last = max((UserDefaults.standard.object(forKey: "backedUp") as? Date)?.timeIntervalSince1970 ?? 0, asked)
+        return app.kitchen.recipes.count >= 10 && Date().timeIntervalSince1970 - last > 30 * 86400
+    }
+
+    private var reminder: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Keep your recipes safe").font(.subheadline.weight(.semibold))
+                Text("They're only on this iPhone. Save a backup to iCloud Drive.").font(.footnote)
+            }
+            Spacer(minLength: 0)
+            Button("Back up") { showsSettings = true; asked = Date().timeIntervalSince1970 }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+            Button { asked = Date().timeIntervalSince1970 } label: { Image(systemName: "xmark").frame(width: 32, height: 44) }.accessibilityLabel("Not now").foregroundStyle(Theme.soft)
+        }.padding(.leading, 12).padding(.vertical, 8).foregroundStyle(Theme.ink).background(Theme.yellow.opacity(0.35)).clipShape(RoundedRectangle(cornerRadius: Theme.radius)).padding(.horizontal, 16)
+    }
+
     private func take(_ s: String?) {
         guard let s else { return }
         app.incoming = nil
@@ -105,7 +125,7 @@ struct RecipesView: View {
     }
 
     private var books: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12)], alignment: .leading, spacing: 16) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12, alignment: .top)], alignment: .leading, spacing: 16) {
             ForEach(app.kitchen.cookbooks) { b in
                 let inside = app.kitchen.recipes.filter { $0.cookbooks.contains(b.id) }
                 Button { opened.append(.book(b.id)) } label: {
@@ -155,16 +175,17 @@ struct RecipeGrid: View {
                 Button { opened.append(.recipe(r.id)) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Cover(recipe: r).aspectRatio(1.15, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                        Text(r.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.leading)
+                        // Without a photo, the name is on the cover.
+                        if r.photo != nil { Text(r.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.leading) }
                         HStack(spacing: 6) {
                             if let m = r.minutes { Text(Clock.text(minutes: m)) }
                             if r.rating > 0 { Label("\(r.rating)", systemImage: "star.fill").labelStyle(.titleAndIcon).accessibilityLabel("\(r.rating) stars") }
                             if let s = r.site, r.minutes == nil { Text(s).lineLimit(1) }
                         }.font(.footnote).foregroundStyle(Theme.soft)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityIdentifier("recipe " + r.title)
+                }.buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityLabel([r.title, r.minutes.map(Clock.text), r.rating > 0 ? "\(r.rating) stars" : nil].compactMap { $0 }.joined(separator: ", ")).accessibilityIdentifier("recipe " + r.title)
                 .contextMenu {
-                    Button("Add to groceries", systemImage: "basket") { app.shop(r, scale: 1); app.say("Added to groceries") }
+                    Button("Add to groceries", systemImage: "basket") { app.shop([(r, 1)]) }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = r }
                 }
             }
