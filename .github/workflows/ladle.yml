@@ -28,9 +28,11 @@ jobs:
       - run: swift test
 
   ipa:
-    # Needs Xcode 26: without it the app builds, but leaves out Apple's on-device model.
-    runs-on: macos-latest
+    # Needs Xcode 26: without it the app builds, but leaves out Apple's on-device model. The Intel Macs have it too, and a shorter queue.
+    runs-on: macos-15-intel
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - run: tools/ci.sh project

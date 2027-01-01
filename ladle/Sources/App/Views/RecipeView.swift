@@ -90,7 +90,7 @@ struct RecipeView: View {
                 Text("\(Amount(n).text) serving\(n == 1 ? "" : "s")").font(.headline).monospacedDigit().frame(minWidth: 96)
                 Button { servings = min(200, (n + 1).rounded(.down)) } label: { Image(systemName: "plus").frame(width: 44, height: 44) }.accessibilityLabel("More servings")
                 Spacer()
-                if scale != 1 { Button("Reset") { servings = nil }.font(.subheadline).frame(minHeight: 44) }
+                if scale != 1 { Button("Reset") { servings = nil }.font(.subheadline).frame(minHeight: 44).padding(.trailing, 12) }
             }.background(Theme.sand).clipShape(RoundedRectangle(cornerRadius: Theme.radius))
             if let y = r.yield { Text(scale == 1 ? "Makes \(y)" : "The recipe as written makes \(y)").font(.footnote).foregroundStyle(Theme.soft) }
             VStack(spacing: 0) {

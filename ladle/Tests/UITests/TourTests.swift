@@ -163,10 +163,17 @@ final class TourTests: XCTestCase {
         start([])
         see(app.buttons["Add a recipe"])
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        XCUIDevice.shared.system.open(URL(string: "https://www.bbc.co.uk/food/recipes/easy_chocolate_cake_31070")!)
-        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
-        Thread.sleep(forTimeInterval: 8)
+        safari.launch()
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 60))
+        Thread.sleep(forTimeInterval: 5)
         for b in ["Continue", "Not Now", "Close"] where safari.buttons[b].exists { safari.buttons[b].firstMatch.tap() }
+        shot("69-safari-start")
+        let bar = safari.descendants(matching: .any).matching(NSPredicate(format: "identifier IN {'TabBarItemTitle', 'URL', 'CapsuleNavigationBar?isSelected=true'} OR label == 'Address'")).firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 20), "Safari's address bar")
+        bar.tap()
+        Thread.sleep(forTimeInterval: 2)
+        safari.typeText("https://www.bbc.co.uk/food/recipes/easy_chocolate_cake_31070\n")
+        Thread.sleep(forTimeInterval: 10)
         shot("70-safari")
         let share = safari.buttons["ShareButton"].firstMatch
         if !share.exists || !share.isHittable { safari.buttons.matching(NSPredicate(format: "identifier == 'MoreMenuButton' OR label IN {'More', 'Page Menu'}")).firstMatch.tap(); Thread.sleep(forTimeInterval: 1); shot("71-menu") }
