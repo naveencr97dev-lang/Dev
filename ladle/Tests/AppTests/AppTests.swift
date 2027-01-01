@@ -45,6 +45,13 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(r.steps.count, 2)
     }
 
+    func testAmountsInTheirOwnColumn() {
+        let rows = [("2 cups", "flour"), ("1 tsp", "baking soda"), ("3", "eggs"), ("1/2 cup", "sugar")].enumerated().flatMap { n, r in
+            [(text: r.0, box: CGRect(x: 0.1, y: 0.8 - 0.1 * Double(n), width: 0.12, height: 0.04)), (text: r.1, box: CGRect(x: 0.55, y: 0.8 - 0.1 * Double(n), width: 0.2, height: 0.04))]
+        }
+        XCTAssertEqual(Smart.order(rows), ["2 cups flour", "1 tsp baking soda", "3 eggs", "1/2 cup sugar"])
+    }
+
     /// The whole way from a link to a recipe, on a real site.
     func testLivePage() async throws {
         let o: Fetcher.Outcome

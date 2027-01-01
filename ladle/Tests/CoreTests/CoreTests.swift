@@ -9,7 +9,7 @@ final class AmountTests: XCTestCase {
             ("2 eggs", 2, nil, "eggs"), ("1 1/2 cups flour, sifted", 1.5, .cup, "flour"), ("1½ tsp. salt", 1.5, .tsp, "salt"), ("½ cup milk", 0.5, .cup, "milk"),
             ("200g spaghetti", 200, .g, "spaghetti"), ("1,5 dl cream", 1.5, .dl, "cream"), ("1,000 g beef", 1000, .g, "beef"), ("2 T olive oil", 2, .tbsp, "olive oil"),
             ("1 t sugar", 1, .tsp, "sugar"), ("a pinch of salt", 1, .pinch, "salt"), ("3 cloves garlic", 3, .clove, "garlic"), ("3 garlic cloves, crushed", 3, nil, "garlic cloves"),
-            ("Salt and pepper to taste", nil, nil, "Salt and pepper to taste"), ("half an onion", 0.5, nil, "onion"), ("• 2 fl oz lime juice", 2, .flOz, "lime juice"),
+            ("Salt and pepper to taste", nil, nil, "Salt and pepper to taste"), ("21/2 cups flour", 2.5, .cup, "flour"), ("3/4 cup flour", 0.75, .cup, "flour"), ("half an onion", 0.5, nil, "onion"), ("• 2 fl oz lime juice", 2, .flOz, "lime juice"),
             ("1 (14 oz) can chickpeas", 1, .can, "chickpeas"), ("2 x 400g tins chopped tomatoes", 2, .can, "chopped tomatoes"), ("one large onion", 1, nil, "large onion"), ("1 cup of rice", 1, .cup, "rice"),
         ]
         for (line, low, unit, name) in cases {

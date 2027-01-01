@@ -126,6 +126,8 @@ public struct Ingredient: Hashable, Sendable {
         // Recipe plugins put brackets in brackets: "salt ((Note 1))", "yoghurt (, full fat)".
         t = t.replacingOccurrences(of: "⁄", with: "/").replacingOccurrences(of: "\\(\\(([^()]*)\\)\\)", with: "($1)", options: .regularExpression)
             .replacingOccurrences(of: "\\s*\\(\\s*,\\s*([^()]*)\\)", with: ", $1", options: .regularExpression)
+            // Photos lose the gap in "2 1/2". Nobody means twenty-one halves.
+            .replacingOccurrences(of: "(?<![\\d/.,])([1-9])(1/[2348]|2/3|3/[48]|5/8|7/8)(?![\\d/])", with: "$1 $2", options: .regularExpression)
         return t.replacingOccurrences(of: "\\s+([,)])", with: "$1", options: .regularExpression).collapsed
     }
 

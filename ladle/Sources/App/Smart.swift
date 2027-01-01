@@ -102,10 +102,17 @@ enum Smart {
     /// Puts pieces on one height together, so "2 cups" and "flour" in two columns make one line. Two real columns of text are read one after the other.
     static func order(_ lines: [(text: String, box: CGRect)]) -> [String] {
         guard !lines.isEmpty else { return [] }
-        let left = lines.filter { $0.box.maxX < 0.52 && $0.box.width > 0.2 }, right = lines.filter { $0.box.minX > 0.48 && $0.box.width > 0.2 }, across = lines.filter { $0.box.minX < 0.4 && $0.box.maxX > 0.6 }
-        if left.count > 3, right.count > 3, across.count * 4 < lines.count {
+        // The middle line that the fewest pieces cross.
+        let middle = stride(from: 0.36, through: 0.64, by: 0.02).min { a, b in
+            func crossing(_ x: CGFloat) -> Int { lines.filter { $0.box.minX < x && $0.box.maxX > x }.count }
+            return (crossing(a), abs(a - 0.5)) < (crossing(b), abs(b - 0.5))
+        }!
+        let left = lines.filter { $0.box.maxX <= middle }, right = lines.filter { $0.box.minX >= middle }, across = lines.filter { $0.box.minX < middle && $0.box.maxX > middle }
+        // A column of amounts ("2 cups") beside one of foods is a table, to be read across.
+        func length(_ l: [(text: String, box: CGRect)]) -> Int { l.reduce(0) { $0 + $1.text.count } / max(1, l.count) }
+        if left.count > 2, right.count > 2, across.count * 4 < lines.count, length(left) > 9, length(right) > 9 {
             let top = across.map(\.box.minY).max() ?? 1, heads = lines.filter { $0.box.minY >= top - 0.001 }, rest = lines.filter { $0.box.minY < top - 0.001 }
-            return rows(heads) + rows(rest.filter { $0.box.midX < 0.5 }) + rows(rest.filter { $0.box.midX >= 0.5 })
+            return rows(heads) + rows(rest.filter { $0.box.midX < middle }) + rows(rest.filter { $0.box.midX >= middle })
         }
         return rows(lines)
     }
